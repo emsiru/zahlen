@@ -2,7 +2,7 @@ import * as c from './core.js';
 import { CATS, catById, STATES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'pfennig.v1', VERSION = '1.0';
+const KEY = 'pfennig.v1', VERSION = '1.1';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -56,11 +56,11 @@ const latest = (a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 
 function hero() {
   const s = state.settings, t = today(), m = c.monthStats(state, c.monthOf(t), t), end = c.endDate(s);
   if (!s.start || t < s.start) {
-    const days = s.start ? c.daysBetween(t, s.start) : 0;
+    const days = s.start ? c.daysBetween(t, s.start) : 0, g = c.dailyGuide(state);
     return `<section class="hero" style="--level:100%"><div class="liquid"></div><div class="hero-in">
       <p>${s.start ? 'Your exchange starts in' : 'Your guide once you arrive'}</p>
-      <h2 class="big">${s.start ? plural(days, 'day') : `${eur0(s.budget * 12 / 365)}<small> a day</small>`}</h2>
-      <p>${eur0(s.budget)} a month, ${home(s.budget)}</p>
+      <h2 class="big">${s.start ? plural(days, 'day') : `${eur0(g.perDay)}<small> a day</small>`}</h2>
+      <p>${s.start ? `About ${eur0(g.perDay)} a day` : `From ${eur0(s.budget)} a month`}${g.bills ? `, after ${eur0(g.bills)} of bills` : ''}</p>
       <div class="hero-foot"><button class="pill light" data-act="start-today">I’ve arrived</button><button class="pill clear" data-act="open" data-id="settings">${s.start ? 'Change dates' : 'Set dates'}</button></div></div></section>`;
   }
   if (t > end) return `<section class="hero" style="--level:0%"><div class="hero-in"><p>Exchange complete</p><h2 class="big num">${eur(c.forecast(state, t).spent)}</h2><p>spent of ${eur0(s.budget * s.months)}</p></div></section>`;
@@ -215,7 +215,7 @@ const SHEETS = {
     return `${head('Shop closures')}<p class="lead">Most shops close on Sundays and public holidays. Shops in larger train stations often stay open.</p>
     <div class="card pad"><b>${dayName(n.start)}${n.end !== n.start ? ` to ${dayName(n.end)}` : ''}</b><p class="dim">${esc(n.reasons.join(', '))}. Open again ${dayName(n.reopen).toLowerCase() === 'tomorrow' ? 'tomorrow' : dt(n.reopen, { weekday: 'long', day: 'numeric', month: 'long' })}.</p></div>
     ${field('Your state', `<select data-set="region">${Object.entries(STATES).map(([k, v]) => `<option value="${k}" ${k === r ? 'selected' : ''}>${v}</option>`).join('')}</select>`, r ? '' : 'Choose a state to include regional holidays.')}
-    <h3>Public holidays</h3><div class="card">${c.upcomingHolidays(today(), r).map(([d, name]) => `<div class="row static"><span class="grow"><b>${name}</b><small>${dt(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small></span></div>`).join('')}</div><p class="dim note">Shops also close early on 24 December. In Bavaria, Assumption Day applies only in some towns.</p>`;
+    <h3>Public holidays</h3><div class="card">${c.upcomingHolidays(today(), r).map(([d, name]) => `<div class="row static"><span class="grow"><b>${name}</b><small>${dt(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small></span></div>`).join('')}</div><p class="dim note">${r === 'BY' ? 'Shops in Bavaria close by 8 pm on other days. Assumption Day applies in Munich but not in every Bavarian town. ' : ''}Shops also close early on 24 December.</p>`;
   },
   trips() {
     return `${head('Trips')}${state.trips.length ? `<div class="card">${[...state.trips].sort((a, b) => b.start.localeCompare(a.start)).map(t => { const sp = c.sum(state.tx.filter(x => x.trip === t.id)); return row('luggage', t.name, `${dt(t.start, { day: 'numeric', month: 'short' })} to ${dt(t.end, { day: 'numeric', month: 'short' })}`, `<b class="num">${eur(sp)}</b>${t.budget ? `<small>of ${eur0(t.budget)}</small>` : ''}`, 'trip', t.id); }).join('')}</div>` : empty('luggage', 'No trips yet', 'Expenses you add during a trip’s dates join it automatically.')}<button class="primary" data-act="trip">Add a trip</button>`;
@@ -247,12 +247,12 @@ const SHEETS = {
     <button class="secondary danger" data-act="wipe">Erase everything</button><p class="dim note">Pfennig ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates.</p>`;
   },
   welcome() {
-    return `<div class="welcome"><img src="icons/icon-192.png" alt="" width="76" height="76"><h2>Welcome to Pfennig</h2><p>Your money in Germany, sorted. Everything here can be changed later.</p></div><form data-form="welcome" class="card pad">${setupFields()}${field('Monthly rent', amt('rent', 0), 'Optional. Tracked outside your budget.')}<button class="primary">Get started</button></form>`;
+    return `<div class="welcome"><img src="icons/icon-192.png" alt="" width="76" height="76"><h2>Welcome to Pfennig</h2><p>Your money in Germany, sorted. Everything here can be changed later.</p></div><form data-form="welcome" class="card pad">${setupFields()}${field('Monthly rent', amt('rent', 0), 'Optional. Tracked outside your budget.')}<fieldset><legend>Add my usual bills</legend>${['health', 'ticket'].map(k => BILL_PRESETS.find(p => p.key === k)).map(p => `<label class="tick"><input type="checkbox" name="bill-${p.key}" checked><span class="grow">${p.name}</span><b class="num">${eur(p.amount)}</b></label>`).join('')}<small>These come out of your budget. You can edit them under Germany, Bills.</small></fieldset><button class="primary">Get started</button></form>`;
   },
 };
 function setupFields() {
   const s = state.settings;
-  return `${field('Monthly budget in euros', amt('budget', s.budget, 'required'), 'Your blocked account payout, not counting rent.')}${field('Start date', inp('start', s.start, 'type="date"'), 'Leave empty if it isn’t confirmed.')}${field('Length of stay in months', inp('months', s.months, 'type="number" inputmode="numeric" min="1" max="24" required'))}${field('City', inp('city', s.city, 'maxlength="30" placeholder="Not decided yet"'))}${field('State', `<select name="region">${Object.entries(STATES).map(([k, v]) => `<option value="${k}" ${k === s.region ? 'selected' : ''}>${v}</option>`).join('')}</select>`, 'Sets your public holidays.')}`;
+  return `${field('Monthly budget in euros', amt('budget', s.budget, 'required'), 'Your Expatrio payout, not counting rent.')}${field('Start date', inp('start', s.start, 'type="date"'), 'Summer semester 2027 begins 1 April, with lectures from 12 April to 16 July. Leave this empty if your dates aren’t confirmed.')}${field('Length of stay in months', inp('months', s.months, 'type="number" inputmode="numeric" min="1" max="24" required'))}${field('City', inp('city', s.city, 'maxlength="30" placeholder="Not decided yet"'))}${field('State', `<select name="region">${Object.entries(STATES).map(([k, v]) => `<option value="${k}" ${k === s.region ? 'selected' : ''}>${v}</option>`).join('')}</select>`, 'Sets your public holidays.')}`;
 }
 
 /* ---------- render ---------- */
@@ -446,6 +446,7 @@ const FORM = {
   welcome: d => {
     if (!applySetup(d)) return;
     const rent = amountOf(d, 'rent'); if (rent) state.bills.push({ id: uid(), name: 'Rent (Miete)', amount: rent, cat: 'home', every: 'month', day: 1, from: today() });
+    for (const p of BILL_PRESETS) if (d[`bill-${p.key}`]) state.bills.push({ id: uid(), name: p.name, amount: p.amount, cat: p.cat, every: 'month', day: p.day, from: today() });
     state.settings.ready = true; sheet.close(); commit(); navigator.storage?.persist?.();
   },
 };

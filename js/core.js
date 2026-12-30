@@ -17,7 +17,7 @@ export function addMonths(s, n) {
 export function freshState() {
   return {
     v: 1,
-    settings: { budget: 99200, months: 5, start: '', region: '', city: '', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '' },
+    settings: { budget: 99200, months: 5, start: '', region: 'BY', city: 'Munich', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '' },
     tx: [], bills: [], trips: [], people: [], settlements: [], cash: [], checklist: {},
     pfand: { single: 0, reuse: 0, beer: 0 },
     favs: [
@@ -153,7 +153,8 @@ export const endDate = s => s.start ? addDays(addMonths(s.start, s.months), -1) 
 export function billDates(b, from, to, settings) {
   const ok = d => d >= from && d <= to;
   if (b.every === 'once') return ok(b.date) ? [b.date] : [];
-  const lo = [b.from || '', settings.start || ''].sort().pop(), hi = endDate(settings) || '9999', out = [];
+  if (!settings.start) return []; // monthly bills begin once the stay does
+  const lo = [b.from || '', settings.start].sort().pop(), hi = endDate(settings) || '9999', out = [];
   for (let ym = monthOf(from); ym <= monthOf(to); ym = shiftMonth(ym, 1)) {
     const end = monthEnd(ym), raw = `${ym}-${String(b.day).padStart(2, '0')}`, d = raw > end ? end : raw;
     if (ok(d) && d >= lo && d <= hi) out.push(d);
@@ -169,6 +170,12 @@ export function dueBills(state, from, to) {
   return out.sort((a, b) => a.due < b.due ? -1 : 1);
 }
 const billCounts = (b, due, s) => b.budget !== false && defaultInBudget(b.cat, due, s);
+
+// Average daily amount left once a normal month's bills are paid.
+export function dailyGuide(state) {
+  const bills = state.bills.filter(b => b.every !== 'once' && b.budget !== false && !catById(b.cat).outside);
+  return { bills: sum(bills, b => b.amount), perDay: Math.max(0, Math.floor((state.settings.budget - sum(bills, b => b.amount)) * 12 / 365)) };
+}
 
 export function monthStats(state, ym, today) {
   const s = state.settings, tx = state.tx.filter(t => monthOf(t.date) === ym), counted = tx.filter(inBudget);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../js/core.js';
+import { BILL_PRESETS, CHECKLIST, CATS } from '../js/data.js';
 const eq = assert.deepEqual, T = '2027-04-15';
 const S = (o = {}) => { const s = c.freshState(); Object.assign(s.settings, { start: '2027-04-01', region: 'BE' }, o); return s; };
 const tx = (date, amount, o = {}) => ({ id: date + amount, date, amount, cat: 'groceries', note: '', method: 'card', ...o });
@@ -73,4 +74,18 @@ test('backup validation and round trip', () => {
 test('csv escapes commas and formulas', () => {
   const s = S(); s.tx = [tx(T, 550, { note: '=1+1, "x"' })];
   const row = c.toCsv(s).split('\r\n')[1]; assert.ok(row.startsWith(`${T},"'=1+1, ""x""",Groceries,5.50,5.50,EUR`), row);
+});
+test('before arrival: no monthly bills due, and the daily guide allows for bills but not rent', () => {
+  const s = S({ start: '' });
+  s.bills = [{ id: 'h', cat: 'health', amount: 14116, day: 1 }, { id: 't', cat: 'transport', amount: 4680, day: 1 }, { id: 'r', cat: 'home', amount: 60000, day: 1 }];
+  eq(c.dueBills(s, '2027-01-01', '2027-01-31'), []);
+  eq(c.dailyGuide(s), { bills: 18796, perDay: 2643 });
+});
+test('starts set up for Munich', () => {
+  const s = c.freshState(); eq([s.settings.region, s.settings.city, s.settings.budget], ['BY', 'Munich', 99200]);
+  eq(c.guessCat('StuCafé'), 'mensa'); eq(c.guessCat('MVG'), 'transport');
+});
+test('preset and checklist data is complete', () => {
+  for (const list of [BILL_PRESETS, CHECKLIST]) for (const x of list) if (x.cat) assert.ok(CATS.some(k => k.id === x.cat), x.cat);
+  eq(new Set(CHECKLIST.map(i => i.id)).size, CHECKLIST.length); eq(new Set(BILL_PRESETS.map(i => i.key)).size, BILL_PRESETS.length);
 });

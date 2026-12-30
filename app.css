@@ -111,3 +111,5 @@ dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem;
 @media (prefers-contrast: more) { :root { --dim: var(--ink); --line: var(--ink); } }
 /* Only seen if the scripts fail to load */
 .boot { text-align: center; padding: 30vh 1rem 0; display: grid; gap: .6rem; animation: boot 0s 4s both; } .boot a { color: var(--brand); font-weight: 600; display: inline-block; padding: .8rem; } @keyframes boot { from { visibility: hidden; } to { visibility: visible; } }
+fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: .3rem; } legend { font-weight: 600; font-size: .92rem; padding: 0 0 .3rem; } fieldset small { color: var(--dim); font-size: .8rem; }
+.tick { display: flex; align-items: center; gap: .7rem; min-height: 3rem; } .tick input { width: 1.5rem; height: 1.5rem; accent-color: var(--brand); flex: none; }

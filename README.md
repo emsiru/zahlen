@@ -1,6 +1,6 @@
 # Pfennig
 
-A private, offline expense tracker for a student exchange in Germany. It runs in any phone browser and can be installed from Safari with **Share → Add to Home Screen**.
+A private, offline expense tracker for a student exchange in Germany, set up for Munich. It runs in any phone browser and can be installed from Safari with **Share → Add to Home Screen**.
 
 - Expenses are stored only in the browser or installed app on that device. There is no account or server.
 - The only outside request is for daily exchange rates (frankfurter.dev). No expense data is sent.
