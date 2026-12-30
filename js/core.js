@@ -17,7 +17,7 @@ export function addMonths(s, n) {
 export function freshState() {
   return {
     v: 1,
-    settings: { budget: 99200, months: 5, start: '', region: 'BY', city: 'Munich', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '' },
+    settings: { budget: 99200, months: 5, start: '', region: 'BY', city: 'Munich', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '', since: '', theme: 'green', mode: 'auto' },
     tx: [], bills: [], trips: [], people: [], settlements: [], cash: [], checklist: {},
     pfand: { single: 0, reuse: 0, beer: 0 },
     favs: [
@@ -31,14 +31,20 @@ export function freshState() {
 
 // Throws with a readable message if a backup isn't usable; fills in anything missing.
 export function normaliseState(raw) {
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tx) || !raw.settings) throw new Error('This file is not a Pfennig backup.');
-  if (raw.v > 1) throw new Error('This backup was made by a newer version of Pfennig.');
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tx) || !raw.settings) throw new Error('This file is not a Zahlen backup.');
+  if (raw.v > 1) throw new Error('This backup was made by a newer version of Zahlen.');
   const f = freshState(), s = { ...f, ...raw };
   s.settings = { ...f.settings, ...raw.settings, rates: { ...f.settings.rates, ...raw.settings.rates } };
   s.pfand = { ...f.pfand, ...raw.pfand };
   for (const k of ['bills', 'trips', 'people', 'settlements', 'cash', 'favs']) if (!Array.isArray(s[k])) s[k] = [];
   if (!s.tx.every(t => t && Number.isFinite(t.amount) && /^\d{4}-\d\d-\d\d$/.test(t.date))) throw new Error('This backup contains damaged entries.');
   return s;
+}
+
+// Deletes what was recorded and keeps how the app is set up.
+export function clearHistory(state, today) {
+  const bills = state.bills.filter(b => b.every !== 'once' || !billPaid(state, b, b.date)).map(b => b.every === 'once' ? b : { ...b, from: today });
+  return { ...state, bills, tx: [], trips: [], cash: [], settlements: [], pfand: { single: 0, reuse: 0, beer: 0 }, settings: { ...state.settings, since: today } };
 }
 
 /* ---------- parsing ---------- */
@@ -196,11 +202,13 @@ export function monthStats(state, ym, today) {
 }
 
 export function forecast(state, today) {
-  const s = state.settings, end = endDate(s), total = s.budget * s.months;
+  const s = state.settings, end = endDate(s), from = s.start && s.since > s.start && s.since <= end ? s.since : s.start;
+  // After a mid-stay reset, only the days still being tracked count.
+  const total = Math.round(s.budget * s.months * (from ? (daysBetween(from, end) + 1) / (daysBetween(s.start, end) + 1) : 1));
   if (!s.start) return { status: 'no-dates', total };
-  const counted = state.tx.filter(t => inBudget(t) && t.date >= s.start && t.date <= end), spent = sum(counted);
+  const counted = state.tx.filter(t => inBudget(t) && t.date >= from && t.date <= end), spent = sum(counted);
   if (today < s.start) return { status: 'before', total, spent, end };
-  const elapsed = Math.min(daysBetween(s.start, today), daysBetween(s.start, end)) + 1;
+  const elapsed = Math.min(daysBetween(from, today), daysBetween(from, end)) + 1;
   if (today > end) return { status: 'done', total, spent, end, projected: spent };
   if (elapsed < 7) return { status: 'early', total, spent, end };
   const daily = sum(counted.filter(t => !t.billId && t.date <= today)) / elapsed;

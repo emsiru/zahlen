@@ -1,8 +1,8 @@
 import * as c from './core.js';
-import { CATS, catById, STATES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
+import { CATS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'pfennig.v1', VERSION = '1.2';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', VERSION = '1.3';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -15,7 +15,10 @@ const installed = navigator.standalone || matchMedia('(display-mode: standalone)
 /* ---------- storage ---------- */
 let state = load();
 function load() {
-  const raw = localStorage.getItem(KEY);
+  // The app used to be called Pfennig: carry its entries over once.
+  const old = localStorage.getItem(OLD_KEY);
+  if (old && !localStorage.getItem(KEY)) { try { localStorage.setItem(KEY, old); localStorage.removeItem(OLD_KEY); } catch { /* storage full: read the old copy below */ } }
+  const raw = localStorage.getItem(KEY) || old;
   if (!raw) return c.freshState();
   try { return c.normaliseState(JSON.parse(raw)); }
   catch { localStorage.setItem(`${KEY}.damaged`, raw); return c.freshState(); }
@@ -25,6 +28,13 @@ function save() {
   catch { toast('Couldn’t save. Your phone may be out of storage.'); return false; }
 }
 const commit = () => { save(); render(); };
+function setTheme() {
+  applyTheme(state.settings);
+  const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  x.fillStyle = getComputedStyle(document.body).backgroundColor; x.fillRect(0, 0, 1, 1);
+  const bar = `rgb(${[...x.getImageData(0, 0, 1, 1).data].slice(0, 3)})`;
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = bar; });
+}
 
 /* ---------- formatting ---------- */
 const money = (cents, cur) => {
@@ -240,13 +250,26 @@ const SHEETS = {
   },
   settings() {
     const s = state.settings;
-    return `${head('Settings')}<form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
+    return `${head('Settings')}<div class="card pad"><b>Colour</b><div class="swatches" role="group" aria-label="Colour">${THEMES.map(([id, n]) => `<button data-act="theme" data-id="${id}" data-theme="${id}" aria-pressed="${s.theme === id}"><i>${ic('check')}</i><span>${n}</span></button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="Light or dark">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([id, n]) => `<button data-act="mode" data-id="${id}" aria-pressed="${s.mode === id}">${n}</button>`).join('')}</div></div>
+    <form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
     <div class="field"><label for="rate"><span>${s.home} for €1</span></label><div class="inline"><input id="rate" name="rate" value="${s.rates[s.home]}" inputmode="decimal" aria-describedby="ratenote"><button type="button" class="pill" data-act="rate-now">Update now</button></div><small id="ratenote">${rateNote()}</small></div><button class="primary">Save settings</button></form>
     <h3>Your data</h3><div class="card">${row('download', 'Back up', s.lastBackup ? `Last saved ${dayName(s.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}${row('upload', 'Restore a backup', 'Replaces what’s on this phone', undefined, 'restore')}${row('file-text', 'Export to spreadsheet', 'CSV for Excel or Numbers', undefined, 'csv')}</div>
-    <button class="secondary danger" data-act="wipe">Erase everything</button><p class="dim note">Pfennig ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates.</p>`;
+    <button class="secondary danger" data-act="open" data-id="reset">${ic('trash-2')}Reset</button><p class="dim note">Zahlen ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates.</p>`;
+  },
+  reset() {
+    return `${head('Reset', 'settings')}<p class="lead">Your data exists only on this device. Save a backup first if you might want it again.</p>
+    <div class="card">${row('download', 'Back up first', state.settings.lastBackup ? `Last saved ${dayName(state.settings.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}</div>
+    <h3>Choose what to reset</h3><div class="card">${row('receipt-text', 'Clear history', 'Deletes expenses, trips, cash, Pfand and shared costs. Keeps your settings, bills and favourites.', undefined, 'reset-ask', 'history')}${row('trash-2', 'Erase everything', 'Deletes your settings, bills and favourites too, then starts from the welcome screen.', undefined, 'reset-ask', 'all')}</div>`;
+  },
+  // The two steps swap button positions, so tapping twice by accident lands on the safe choice.
+  confirm() {
+    const { scope, step } = ui.arg, n = state.tx.length, all = scope === 'all';
+    const go = `<button class="secondary danger" data-act="reset-go">${step === 1 ? 'Continue' : all ? 'Yes, erase everything' : 'Yes, clear history'}</button>`, keep = `<button class="${step === 1 ? 'secondary' : 'primary'}" data-act="close">Keep my data</button>`;
+    return `${head(all ? 'Erase everything' : 'Clear history', 'reset')}<div class="card">${empty('circle-alert', step === 1 ? (all ? 'Erase all your data?' : 'Clear your history?') : 'Are you sure?', step === 1 ? `This deletes ${plural(n, 'expense')}${all ? ' and all your settings, bills and favourites' : ', plus your trips, cash, Pfand and shared costs'}.` : 'This is the last step. Without a backup, there’s no way to get this data back.')}<p class="dim center note steps">Step ${step} of 2</p></div>${step === 1 ? go + keep : keep + go}`;
   },
   welcome() {
-    return `<div class="welcome"><img src="icons/icon-192.png" alt="" width="76" height="76"><h2>Welcome to Pfennig</h2><p>Your money in Germany, sorted. Everything here can be changed later.</p></div><form data-form="welcome" class="card pad">${setupFields()}${field('Monthly rent', amt('rent', 0), 'Optional. Tracked outside your budget.')}<fieldset><legend>Add my usual bills</legend>${['health', 'ticket'].map(k => BILL_PRESETS.find(p => p.key === k)).map(p => `<label class="tick"><input type="checkbox" name="bill-${p.key}" checked><span class="grow">${p.name}</span><b class="num">${eur(p.amount)}</b></label>`).join('')}<small>These come out of your budget. You can edit them under Germany, Bills.</small></fieldset><button class="primary">Get started</button></form>`;
+    return `<div class="welcome"><img src="icons/icon-192.png" alt="" width="76" height="76"><h2>Welcome to Zahlen</h2><p>Your money in Germany, sorted. Everything here can be changed later.</p></div><form data-form="welcome" class="card pad">${setupFields()}${field('Monthly rent', amt('rent', 0), 'Optional. Tracked outside your budget.')}<fieldset><legend>Add my usual bills</legend>${['health', 'ticket'].map(k => BILL_PRESETS.find(p => p.key === k)).map(p => `<label class="tick"><input type="checkbox" name="bill-${p.key}" checked><span class="grow">${p.name}</span><b class="num">${eur(p.amount)}</b></label>`).join('')}<small>These come out of your budget. You can edit them under Germany, Bills.</small></fieldset><button class="primary">Get started</button></form>`;
   },
 };
 function setupFields() {
@@ -345,8 +368,8 @@ $('#file').addEventListener('change', async e => {
   try {
     const next = c.normaliseState(JSON.parse(await f.text()));
     if (!confirm(`Replace everything on this phone with this backup? It has ${plural(next.tx.length, 'expense')}.`)) return;
-    state = next; commit(); toast('Backup restored');
-  } catch (err) { toast(err instanceof SyntaxError ? 'This file is not a Pfennig backup.' : err.message); }
+    state = next; setTheme(); commit(); toast('Backup restored');
+  } catch (err) { toast(err instanceof SyntaxError ? 'This file is not a Zahlen backup.' : err.message); }
 });
 
 /* ---------- actions ---------- */
@@ -390,10 +413,19 @@ const ACT = {
     if (state.tx.some(t => t.split && (t.split.paidBy === p || t.split.with.includes(p)))) return toast(`${p} is part of saved expenses and can’t be removed`);
     state.people = state.people.filter(x => x !== p); commit();
   },
-  backup: async () => { const prev = state.settings.lastBackup; state.settings.lastBackup = today(); if (await shareFile(`pfennig-backup-${today()}.json`, JSON.stringify(state), 'application/json')) { commit(); toast('Backup created'); } else { state.settings.lastBackup = prev; } },
-  csv: () => shareFile(`pfennig-${today()}.csv`, '\ufeff' + c.toCsv(state), 'text/csv'),
+  backup: async () => { const prev = state.settings.lastBackup; state.settings.lastBackup = today(); if (await shareFile(`zahlen-backup-${today()}.json`, JSON.stringify(state), 'application/json')) { commit(); toast('Backup created'); } else { state.settings.lastBackup = prev; } },
+  csv: () => shareFile(`zahlen-${today()}.csv`, '\ufeff' + c.toCsv(state), 'text/csv'),
   restore: () => $('#file').click(),
-  wipe: () => { if (confirm('Erase all expenses and settings from this phone? This can’t be undone.')) { state = c.freshState(); save(); location.reload(); } },
+  theme: (id, el) => { state.settings.theme = id; save(); setTheme(); pressOnly(el); },
+  mode: (id, el) => { state.settings.mode = id; save(); setTheme(); pressOnly(el); },
+  'reset-ask': scope => openSheet('confirm', { scope, step: 1 }),
+  'reset-go': () => {
+    const { scope, step } = ui.arg;
+    if (step === 1) return openSheet('confirm', { scope, step: 2 });
+    if (scope === 'all') { state = c.freshState(); localStorage.removeItem(`${KEY}.damaged`); localStorage.removeItem(OLD_KEY); if (save()) location.reload(); return; }
+    state = c.clearHistory(state, today()); Object.assign(ui, { month: c.monthOf(today()), q: '', cat: '', lastSafe: null });
+    sheet.close(); commit(); toast('History cleared. You’re starting fresh.');
+  },
   'rate-now': async (_, el) => {
     if (!navigator.onLine) return toast('You’re offline. The last saved rate is still in use.');
     const box = $('#rate'); el.disabled = true;
@@ -402,6 +434,8 @@ const ACT = {
     toast(ok ? `€1 is now ${state.settings.home === 'SGD' ? 'S$' : `${state.settings.home} `}${state.settings.rates[state.settings.home]}` : 'Couldn’t get the rate. The last saved one is still in use.');
   },
 };
+// Settings may hold unsaved edits, so update the pressed state without redrawing the sheet.
+const pressOnly = el => [...el.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === el));
 const addPerson = n => { if (!state.people.includes(n) && n !== 'me') state.people.push(n); save(); };
 const rebudget = () => state.tx.forEach(t => { if (t.autoBudget) t.budget = c.defaultInBudget(t.cat, t.date, state.settings); });
 
@@ -538,11 +572,13 @@ document.addEventListener('visibilitychange', () => {
   if (shownDay !== today()) { shownDay = today(); ui.month = c.monthOf(shownDay); ui.lastSafe = null; render(); }
   fetchRates();
 });
-addEventListener('storage', e => { if (e.key === KEY) { state = load(); render(); } });
+addEventListener('storage', e => { if (e.key === KEY) { state = load(); setTheme(); render(); } });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
 
 const iphone = /iPhone|iPad/.test(navigator.userAgent);
 $('#new').innerHTML = ic('plus');
 document.querySelectorAll('nav [data-icon]').forEach(b => b.insertAdjacentHTML('afterbegin', ic(b.dataset.icon)));
+setTheme();
 render();
 if (iphone && !installed && !state.settings.ready) $('#install').hidden = false;
 else if (!state.settings.ready) openSheet('welcome');

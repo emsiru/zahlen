@@ -1,4 +1,4 @@
-# Pfennig
+# Zahlen
 
 A private, offline expense tracker for a student exchange in Germany, set up for Munich. It runs in any phone browser and can be installed from Safari with **Share → Add to Home Screen**.
 

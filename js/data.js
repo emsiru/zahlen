@@ -35,6 +35,9 @@ export const KEYWORDS = {
   other: 'ikea haircut friseur laundry wascherei waschsalon gift household obi bauhaus tedi action woolworth',
 };
 
+// Colours live in app.css under the matching data-theme.
+export const THEMES = [['green', 'Green'], ['blue', 'Blue'], ['violet', 'Violet'], ['raspberry', 'Raspberry'], ['gold', 'Gold']];
+
 export const STATES = {
   '': 'Not decided yet', BW: 'Baden-Württemberg', BY: 'Bavaria', BE: 'Berlin', BB: 'Brandenburg', HB: 'Bremen', HH: 'Hamburg',
   HE: 'Hesse', MV: 'Mecklenburg-Vorpommern', NI: 'Lower Saxony', NW: 'North Rhine-Westphalia', RP: 'Rhineland-Palatinate',

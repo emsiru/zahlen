@@ -86,6 +86,17 @@ test('exchange rates are due every 4 hours, never when set by hand', () => {
   eq([due(undefined), due('2027-04-15'), due(now - 5 * h), due(now + h)], [true, true, true, true]);
   eq([due(now), due(now - 3 * h), due(undefined, true)], [false, false, false]);
 });
+test('clearing history keeps the setup and starts bills and the forecast from today', () => {
+  const s = S(); s.tx = [tx('2027-04-03', 45000), tx('2027-04-03', 9700, { billId: 'f', billDue: '2027-04-02' })]; s.trips = [{ id: 'p' }]; s.cash = [{ amount: 1 }]; s.pfand.beer = 2; s.people = ['Ana'];
+  s.bills = [{ id: 'm', cat: 'phone', amount: 1000, day: 1, every: 'month', from: '2027-03-01' }, { id: 'f', every: 'once', date: '2027-04-02', cat: 'uni', amount: 9700 }];
+  const n = c.clearHistory(s, T);
+  eq([n.tx, n.trips, n.cash, n.settlements, n.pfand.beer], [[], [], [], [], 0]);
+  eq([n.settings.budget, n.settings.start, n.favs.length, n.people], [99200, '2027-04-01', 4, ['Ana']]);
+  eq(n.bills.map(b => b.id), ['m']); eq(c.dueBills(n, '2027-04-01', '2027-04-30'), []); eq(s.tx.length, 2);
+  n.tx = [tx('2027-04-20', 10000)];
+  const f = c.forecast(n, '2027-04-24'); // 10 tracked days, 139 of 153 days left when reset
+  eq([f.daily, f.total, f.projected], [1000, Math.round(496000 * 139 / 153), 10000 + 1000 * 129 + 4 * 1000]); // plus four phone bills, May to August
+});
 test('starts set up for Munich', () => {
   const s = c.freshState(); eq([s.settings.region, s.settings.city, s.settings.budget], ['BY', 'Munich', 99200]);
   eq(c.guessCat('StuCafé'), 'mensa'); eq(c.guessCat('MVG'), 'transport');
