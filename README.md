@@ -3,7 +3,7 @@
 A private, offline expense tracker for a student exchange in Germany, set up for Munich. It runs in any phone browser and can be installed from Safari with **Share → Add to Home Screen**.
 
 - Expenses are stored only in the browser or installed app on that device. There is no account or server.
-- The only outside request is for daily exchange rates (frankfurter.dev). No expense data is sent.
+- The only outside request is for exchange rates, checked every few hours while the app is open (frankfurter.dev). No expense data is sent.
 
 ## Develop
 

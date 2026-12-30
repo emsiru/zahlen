@@ -2,7 +2,7 @@ import * as c from './core.js';
 import { CATS, catById, STATES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'pfennig.v1', VERSION = '1.1';
+const KEY = 'pfennig.v1', VERSION = '1.2';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -241,8 +241,7 @@ const SHEETS = {
   settings() {
     const s = state.settings;
     return `${head('Settings')}<form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
-    ${field(`${s.home} for €1`, inp('rate', s.rates[s.home], 'inputmode="decimal"'), `${s.manualRate ? 'Set by you' : `Daily reference rate from ${dt(s.rateDate, { day: 'numeric', month: 'long' })}`}. Your bank’s rate may differ.`)}<button class="primary">Save settings</button></form>
-    ${s.manualRate ? '<button class="secondary" data-act="auto-rate">Use the daily rate again</button>' : ''}
+    <div class="field"><label for="rate"><span>${s.home} for €1</span></label><div class="inline"><input id="rate" name="rate" value="${s.rates[s.home]}" inputmode="decimal" aria-describedby="ratenote"><button type="button" class="pill" data-act="rate-now">Update now</button></div><small id="ratenote">${rateNote()}</small></div><button class="primary">Save settings</button></form>
     <h3>Your data</h3><div class="card">${row('download', 'Back up', s.lastBackup ? `Last saved ${dayName(s.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}${row('upload', 'Restore a backup', 'Replaces what’s on this phone', undefined, 'restore')}${row('file-text', 'Export to spreadsheet', 'CSV for Excel or Numbers', undefined, 'csv')}</div>
     <button class="secondary danger" data-act="wipe">Erase everything</button><p class="dim note">Pfennig ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates.</p>`;
   },
@@ -258,6 +257,7 @@ function setupFields() {
 /* ---------- render ---------- */
 const VIEWS = { today: viewToday, activity: viewActivity, insights: viewInsights, germany: viewGermany };
 function render() {
+  ui.stale = false;
   main.innerHTML = VIEWS[ui.tab]();
   document.querySelectorAll('nav [data-tab]').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   const el = $('#safe');
@@ -276,7 +276,7 @@ function openSheet(name, arg = null) {
   sheet.focus();
 }
 function closeSheet() { if (ui.sheet === 'welcome') return; sheet.close(); }
-sheet.addEventListener('close', () => { ui.sheet = null; ui.add = null; sheet.innerHTML = ''; sheet.style.transform = ''; });
+sheet.addEventListener('close', () => { ui.sheet = null; ui.add = null; sheet.innerHTML = ''; sheet.style.transform = ''; if (ui.stale) render(); });
 sheet.addEventListener('cancel', e => { if (ui.sheet === 'welcome') e.preventDefault(); });
 
 let toastTimer, undoFn;
@@ -394,7 +394,13 @@ const ACT = {
   csv: () => shareFile(`pfennig-${today()}.csv`, '\ufeff' + c.toCsv(state), 'text/csv'),
   restore: () => $('#file').click(),
   wipe: () => { if (confirm('Erase all expenses and settings from this phone? This can’t be undone.')) { state = c.freshState(); save(); location.reload(); } },
-  'auto-rate': () => { state.settings.manualRate = false; state.settings.rateDate = '2026-12-29'; commit(); fetchRates(true); },
+  'rate-now': async (_, el) => {
+    if (!navigator.onLine) return toast('You’re offline. The last saved rate is still in use.');
+    const box = $('#rate'); el.disabled = true;
+    if (box) box.value = box.defaultValue; // an unsaved edit gives way to the live rate
+    const ok = await fetchRates(true); el.disabled = false;
+    toast(ok ? `€1 is now ${state.settings.home === 'SGD' ? 'S$' : `${state.settings.home} `}${state.settings.rates[state.settings.home]}` : 'Couldn’t get the rate. The last saved one is still in use.');
+  },
 };
 const addPerson = n => { if (!state.people.includes(n) && n !== 'me') state.people.push(n); save(); };
 const rebudget = () => state.tx.forEach(t => { if (t.autoBudget) t.budget = c.defaultInBudget(t.cat, t.date, state.settings); });
@@ -436,10 +442,11 @@ const FORM = {
   },
   count: d => { const n = c.parseAmount(d.amount); if (n === null) return toast('Enter an amount'); state.cash.push({ id: uid(), date: today(), amount: n - c.wallet(state), adjust: true }); commit(); toast('Balance updated'); },
   fav: d => { const amount = amountOf(d, 'amount'); if (!amount) return toast('Enter an amount'); state.favs.push({ id: uid(), note: d.note.trim(), amount, cat: d.cat, method: d.method }); commit(); },
-  settings: d => {
+  settings: (d, form) => {
+    const edited = form.rate.value !== form.rate.defaultValue;
     if (!applySetup(d)) return;
     const s = state.settings, rate = Number(d.rate.replace(',', '.'));
-    if (d.home === s.home && rate > 0 && rate !== s.rates[s.home]) { s.rates[s.home] = rate; s.manualRate = true; }
+    if (d.home === s.home && edited && rate > 0) { s.rates[s.home] = rate; s.manualRate = true; }
     if (d.home !== s.home) { s.home = d.home; s.manualRate = false; }
     sheet.close(); commit(); toast('Settings saved');
   },
@@ -488,19 +495,43 @@ sheet.addEventListener('touchend', () => { if (drag) { drag.d > 110 ? closeSheet
 sheet.addEventListener('touchcancel', () => { sheet.style.transform = ''; drag = null; });
 
 /* ---------- exchange rates, updates, day changes ---------- */
-async function fetchRates(force) {
-  const s = state.settings;
-  if (s.manualRate || !navigator.onLine || (!force && s.rateChecked === today())) return;
-  try {
-    const r = await fetch(`https://api.frankfurter.dev/v2/rates?base=EUR&quotes=${TRAVEL_CURS.slice(1).join(',')}`);
-    if (!r.ok) return;
-    const list = (await r.json()).filter(x => TRAVEL_CURS.includes(x.quote) && x.rate > 0);
-    if (!list.length) return;
-    for (const x of list) s.rates[x.quote] = x.rate;
-    s.rateDate = list[0].date; s.rateChecked = today(); save();
-    if (!ui.sheet) render();
-  } catch { /* offline: keep the last saved rates */ }
+const rateNote = () => {
+  const r = state.settings;
+  if (r.manualRate) return 'Set by you, so it doesn’t update. Your bank’s rate may differ.';
+  const at = r.rateChecked > 0 ? new Date(r.rateChecked) : null;
+  const when = at ? `, checked ${dayName(c.iso(at)).replace(/^(Today|Yesterday)$/, m => m.toLowerCase())} at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : '';
+  return `Rate from ${dt(r.rateDate, { day: 'numeric', month: 'long' })}${when}. Updates by itself while you’re online. Your bank’s rate may differ.`;
+};
+let fetching = null;
+// Resolves to true once new rates are saved. Offline or on any error, the last saved rates stay in use.
+function fetchRates(force) {
+  if (!navigator.onLine || (!force && !c.ratesDue(state.settings, Date.now()))) return Promise.resolve(false);
+  return fetching ||= loadRates(force).finally(() => { fetching = null; });
 }
+async function loadRates(force) {
+  try {
+    const r = await fetch(`https://api.frankfurter.dev/v2/rates?base=EUR&quotes=${TRAVEL_CURS.slice(1).join(',')}`, { cache: 'no-cache', signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return false;
+    const list = (await r.json()).filter(x => TRAVEL_CURS.includes(x.quote) && x.rate > 0), s = state.settings;
+    if (!list.some(x => x.quote === s.home) || (s.manualRate && !force)) return false;
+    for (const x of list) s.rates[x.quote] = x.rate;
+    s.rateDate = list.map(x => x.date).sort().pop(); s.rateChecked = Date.now(); s.manualRate = false; save();
+    showRates();
+    return true;
+  } catch { return false; }
+}
+// Refresh what's on screen without wiping anything being typed.
+function showRates() {
+  ui.stale = true;
+  const box = sheet.querySelector('[name=rate]');
+  if (box) {
+    if (box.value === box.defaultValue) box.value = box.defaultValue = state.settings.rates[state.settings.home];
+    $('#ratenote').textContent = rateNote();
+  }
+  if (!ui.sheet && !main.querySelector('[name=q]')?.value && !/INPUT|SELECT/.test(document.activeElement?.tagName)) render();
+}
+setInterval(() => fetchRates(), 15 * 6e4);
+addEventListener('online', () => fetchRates());
 let shownDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;

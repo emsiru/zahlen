@@ -81,6 +81,11 @@ test('before arrival: no monthly bills due, and the daily guide allows for bills
   eq(c.dueBills(s, '2027-01-01', '2027-01-31'), []);
   eq(c.dailyGuide(s), { bills: 18796, perDay: 2643 });
 });
+test('exchange rates are due every 4 hours, never when set by hand', () => {
+  const now = Date.UTC(2027, 3, 15, 12), h = 36e5, due = (rateChecked, manualRate = false) => c.ratesDue({ rateChecked, manualRate }, now);
+  eq([due(undefined), due('2027-04-15'), due(now - 5 * h), due(now + h)], [true, true, true, true]);
+  eq([due(now), due(now - 3 * h), due(undefined, true)], [false, false, false]);
+});
 test('starts set up for Munich', () => {
   const s = c.freshState(); eq([s.settings.region, s.settings.city, s.settings.budget], ['BY', 'Munich', 99200]);
   eq(c.guessCat('StuCafé'), 'mensa'); eq(c.guessCat('MVG'), 'transport');

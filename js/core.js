@@ -95,6 +95,10 @@ export function parseQuick(text, today, tx = []) {
   return { amount: pick ? parseAmount(pick[0]) : null, cur, note: note && note[0].toUpperCase() + note.slice(1), cat: guessCat(note, tx), method, date };
 }
 
+// Rates are checked again after 4 hours, unless the person set their own. A clock moved backwards also counts as due.
+export const RATE_HOURS = 4;
+export const ratesDue = (s, now) => !s.manualRate && !(now - s.rateChecked >= 0 && now - s.rateChecked < RATE_HOURS * 36e5);
+
 export const toEur = (cents, cur, rates) => cur === 'EUR' ? cents : Math.round(cents / rates[cur]);
 
 /* ---------- holidays and shop closures ---------- */
