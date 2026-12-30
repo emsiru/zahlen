@@ -1,0 +1,17 @@
+# Pfennig
+
+A private, offline expense tracker for a student exchange in Germany. It runs in any phone browser and can be installed from Safari with **Share → Add to Home Screen**.
+
+- Expenses are stored only in the browser or installed app on that device. There is no account or server.
+- The only outside request is for daily exchange rates (frankfurter.dev). No expense data is sent.
+
+## Develop
+
+No build step. `npm start` serves the app at http://localhost:8123 and `npm test` runs the logic tests.
+
+- `js/core.js`: budget maths, text parsing, holidays (tested)
+- `js/data.js`: categories, shop names, German fees and the checklist
+- `js/app.js`: screens and storage
+- `sw.js`: offline support. **Change `VERSION` with every release** or phones keep the old files.
+
+Icons: [Lucide](https://lucide.dev), ISC License.

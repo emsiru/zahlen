@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as c from '../js/core.js';
+const eq = assert.deepEqual, T = '2027-04-15';
+const S = (o = {}) => { const s = c.freshState(); Object.assign(s.settings, { start: '2027-04-01', region: 'BE' }, o); return s; };
+const tx = (date, amount, o = {}) => ({ id: date + amount, date, amount, cat: 'groceries', note: '', method: 'card', ...o });
+
+test('amounts in German and English formats', () => {
+  for (const [s, v] of [['23,40', 2340], ['23.40', 2340], ['7', 700], ['3,5', 350], ['1.234,50', 123450], ['1,234.50', 123450], ['1.200', 120000], ['0,99', 99], ['abc', null], ['', null], ['12,', 1200]]) eq(c.parseAmount(s), v, s);
+});
+test('quick entry', () => {
+  const q = s => { const r = c.parseQuick(s, T); return [r.amount, r.cur, r.note, r.cat, r.method, r.date]; };
+  eq(q('rewe 23,40'), [2340, 'EUR', 'Rewe', 'groceries', undefined, T]);
+  eq(q('Döner 7 bar'), [700, 'EUR', 'Döner', 'eatout', 'cash', T]);
+  eq(q('bar 18'), [1800, 'EUR', 'Bar', 'fun', undefined, T]);
+  eq(q('20chf lunch gestern'), [2000, 'CHF', 'Lunch', 'eatout', undefined, '2027-04-14']);
+  eq(q('S$12.50 grab'), [1250, 'SGD', 'Grab', null, undefined, T]);
+  eq(q('tram 12 3,50'), [350, 'EUR', 'Tram 12', 'transport', undefined, T]);
+  eq(q('€4 Bäckerei'), [400, 'EUR', 'Bäckerei', 'bakery', undefined, T]);
+  eq(q('hello'), [null, 'EUR', 'Hello', null, undefined, T]);
+});
+test('learns the category chosen last time', () => eq(c.guessCat('grab', [tx(T, 1, { note: 'Grab', cat: 'transport' })]), 'transport'));
+test('Easter and state holidays', () => {
+  eq([c.easter(2026), c.easter(2027), c.easter(2028)], ['2026-04-05', '2027-03-28', '2028-04-16']);
+  eq(c.holidays(2027, 'BY')['2027-05-27'], 'Corpus Christi');
+  eq(c.holidays(2027, 'BE')['2027-05-27'], undefined);
+  eq(c.holidays(2027, 'SN')['2027-11-17'], 'Repentance Day');
+});
+test('closure runs: Easter 2027 has a Saturday gap', () => {
+  eq(c.nextClosure('2027-03-26', 'BE').reopen, '2027-03-27');
+  eq(c.nextClosure('2027-03-27', 'BE'), { start: '2027-03-28', end: '2027-03-29', reopen: '2027-03-30', reasons: ['Sunday', 'Easter Monday'] });
+});
+test('dates', () => {
+  eq(c.addMonths('2027-01-31', 1), '2027-02-28'); eq(c.addDays('2027-03-27', 2), '2027-03-29');
+  eq(c.endDate({ start: '2027-04-01', months: 5 }), '2027-08-31'); eq(c.endDate({ start: '', months: 5 }), '');
+});
+test('safe to spend: bills reserved, rent outside, paid bills do not hit today', () => {
+  const s = S();
+  s.bills = [{ id: 'b', name: 'Ticket', cat: 'transport', amount: 9200, day: 20 }, { id: 'r', name: 'Rent', cat: 'home', amount: 50000, day: 20 }];
+  s.tx = [tx('2027-04-02', 10000), tx('2027-04-02', 50000, { cat: 'home', budget: false }), tx(T, 1000)];
+  let m = c.monthStats(s, '2027-04', T);
+  eq([m.spent, m.outside, m.reserved, m.daysLeft, m.perDay, m.safe], [11000, 50000, 9200, 16, 5000, 4000]);
+  s.tx.push(tx(T, 9200, { billId: 'b', billDue: '2027-04-20', cat: 'transport' }));
+  m = c.monthStats(s, '2027-04', T);
+  eq([m.reserved, m.perDay, m.safe], [0, 5000, 4000]);
+});
+test('bills: clamped days, one-off overdue, not before added', () => {
+  const s = S();
+  eq(c.billDates({ day: 31 }, '2027-04-01', '2027-04-30', s.settings), ['2027-04-30']);
+  eq(c.billDates({ day: 1, from: '2027-04-10' }, '2027-04-01', '2027-05-31', s.settings), ['2027-05-01']);
+  s.bills = [{ id: 'x', every: 'once', date: '2027-03-20', amount: 1, cat: 'uni' }];
+  eq(c.dueBills(s, '2027-04-01', '2027-04-30').length, 1);
+});
+test('forecast', () => {
+  const s = S(); s.tx = [tx('2027-04-03', 45000)];
+  const f = c.forecast(s, T);
+  eq([f.status, f.total, f.daily, f.projected], ['ok', 496000, 3000, 45000 + 3000 * 138]);
+  eq(c.forecast(S({ start: '' }), T).status, 'no-dates'); eq(c.forecast(s, '2027-03-01').status, 'before');
+});
+test('splits, balances, settling and wallet', () => {
+  const s = S(); s.people = ['Ana', 'Ben'];
+  const a = c.splitShare(1000, 2); eq(a, { each: 333, mine: 334 });
+  s.tx = [tx(T, 1000, { method: 'cash', split: { with: ['Ana', 'Ben'], paidBy: 'me', ...a } }), tx(T, 2000, { method: 'cash', split: { with: ['Ana'], paidBy: 'Ana', each: 1000, mine: 1000 } })];
+  s.cash = [{ amount: 5000 }];
+  eq(c.balances(s), { Ana: -667, Ben: 333 }); eq(c.wallet(s), 4000); eq(c.sum(s.tx), 1334);
+  s.settlements = [{ person: 'Ben', amount: 333, method: 'cash' }]; eq(c.balances(s).Ben, 0); eq(c.wallet(s), 4333);
+});
+test('backup validation and round trip', () => {
+  const s = S(); s.tx = [tx(T, 5)];
+  eq(c.normaliseState(JSON.parse(JSON.stringify(s))), s);
+  for (const bad of [null, {}, { tx: [{ amount: 'x', date: T }], settings: {} }]) assert.throws(() => c.normaliseState(bad));
+});
+test('csv escapes commas and formulas', () => {
+  const s = S(); s.tx = [tx(T, 550, { note: '=1+1, "x"' })];
+  const row = c.toCsv(s).split('\r\n')[1]; assert.ok(row.startsWith(`${T},"'=1+1, ""x""",Groceries,5.50,5.50,EUR`), row);
+});

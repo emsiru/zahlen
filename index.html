@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.frankfurter.dev">
+<title>Pfennig</title>
+<meta name="description" content="A private, offline expense tracker for your exchange in Germany.">
+<meta name="theme-color" content="#eef3f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b120f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pfennig">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="main"><div class="boot"><b>Pfennig is taking a while to load</b><p>Check your connection, then try again.</p><p><a href="./">Reload</a></p></div></main>
+<div class="dock">
+  <nav aria-label="Main">
+    <button data-tab="today" data-icon="sun"><span>Today</span></button>
+    <button data-tab="activity" data-icon="receipt-text"><span>Activity</span></button>
+    <button data-tab="insights" data-icon="chart-column"><span>Insights</span></button>
+    <button data-tab="germany" data-icon="map"><span>Germany</span></button>
+  </nav>
+  <button id="new" data-act="new" aria-label="Add expense"></button>
+</div>
+<dialog id="sheet" tabindex="-1" aria-label="Details"></dialog>
+<div id="toast" popover="manual" role="status"></div>
+<section id="install" hidden>
+  <img src="icons/icon-192.png" alt="" width="88" height="88">
+  <h1>Welcome to Pfennig</h1>
+  <p>Use it here in your browser, or install it as an app.</p>
+  <div class="card pad"><b>Install it (recommended)</b>
+  <ol><li>Tap the <b>Share</b> button. It may be inside the <b>•••</b> menu.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Open Pfennig from your Home Screen.</li></ol></div>
+  <div class="card pad"><b>Use it in the browser</b><p class="dim">Works the same, but Safari can erase saved entries if you don’t open the page for a week. Entries don’t move to the installed app by themselves; use Back up and Restore in Settings.</p>
+  <button class="primary" id="skip-install">Continue in browser</button></div>
+</section>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
