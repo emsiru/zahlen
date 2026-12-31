@@ -98,8 +98,13 @@ nav button { flex: 1; min-width: 0; min-height: 52px; border-radius: 99px; displ
 /* Five tabs on narrow phones, or with Display Zoom on */
 @media (max-width: 359px) { .dock { padding-inline: .5rem; gap: .4rem; } nav button { font-size: 10px; } #new { width: 54px; height: 54px; } }
 
-/* Everyday mode has one screen, so only the add button is left */
-[data-use=everyday] nav { display: none; } [data-use=everyday] .dock { justify-content: flex-end; padding-inline: max(1rem, calc(50vw - 16rem)); } [data-use=everyday] .dock::before { display: none; }
+/* Everyday categories keep one colour each, whatever their rank. Checked for colour-blind safety in this order. */
+.k-d-transit { --c: light-dark(#257de0, #338ced); } .k-d-food { --c: light-dark(#f47230, #e76624); } .k-d-drinks { --c: light-dark(#00b894, #00a888); } .k-d-groceries { --c: light-dark(#f2a600, #d28e05); } .k-d-ride { --c: light-dark(#ee7fac, #e24d8b); }
+.k-d-shopping { --c: light-dark(#008a17, #0aac23); } .k-d-fun { --c: light-dark(#6a4ce2, #9887ef); } .k-d-bills { --c: light-dark(#ec4647, #eb6263); } .k-d-health { --c: light-dark(#5f6b66, #a3ada8); } .k-d-other { --c: light-dark(#a9b3ae, #69736e); }
+.donut { position: relative; width: min(15rem, 100%); margin: .3rem auto; } .donut svg { display: block; width: 100%; } .donut path, .donut circle { fill: none; stroke: var(--c); stroke-width: 15; cursor: pointer; transition: opacity .2s; } .donut .off { opacity: .3; }
+.donut div { position: absolute; inset: 22%; display: grid; place-content: center; text-align: center; pointer-events: none; } .donut b { font-size: 1.25rem; } .donut small { color: var(--dim); font-size: .8rem; }
+.key { width: .8rem; height: .8rem; border-radius: 50%; background: var(--c); flex: none; } .row.slim { min-height: 3rem; } .row .pct { color: var(--dim); font-size: .85rem; margin-right: .6rem; }
+@media (forced-colors: active) { .key { forced-color-adjust: none; } .donut { forced-color-adjust: none; } }
 .switch { width: 3.1rem; height: 1.9rem; border-radius: 99rem; background: var(--dim); padding: .2rem; flex: none; } .switch::before { content: ''; display: block; height: 100%; aspect-ratio: 1; border-radius: 50%; background: var(--card); transition: transform .2s; } [aria-checked=true] .switch { background: var(--brand); } [aria-checked=true] .switch::before { transform: translateX(1.2rem); }
 
 /* Sheets */

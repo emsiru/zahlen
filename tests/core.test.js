@@ -138,12 +138,18 @@ test('card payments: added once, linked to typed entries, real fares replace est
   const s = D(), d = s.daily, p = (id, amount, shop, date = T, cur = 'SGD') => ({ id, amount, shop, date, cur });
   eq(['BUS/MRT SINGAPORE SG', 'GRAB* RIDE SINGAPORE SG', 'REWE MUNICH DE', 'SG'].map(c.shopName), ['BUS/MRT', 'Grab Ride', 'Rewe Munich', 'Sg']);
   d.commute.on = true; d.tx = [{ id: 'a', date: T, amount: 238, cat: 'd-transit', note: '', auto: true }, { id: 'b', date: '2020-01-01', amount: 238, cat: 'd-transit', note: '', auto: true }, dx(T, 550, 'd-food')];
-  c.startBank(s, T); eq([d.commute.on, d.tx.length], [false, 2]);
+  c.startBank(s, [p('0', 500, 'KOPITIAM SG')], T); eq([d.commute.on, d.tx.length], [true, 3]); // a card not used for travel
   const list = [p('1', 199, 'BUS/MRT SINGAPORE SG'), p('2', 550, 'KOPITIAM SINGAPORE SG'), p('3', 10, 'BUS/MRT SINGAPORE SG'), p('4', 100000, 'LAWSON TOKYO JP', T, 'JPY'), p('5', 900, 'OLD SHOP', '2020-01-01'), p('6', 1000, 'MYSTERY PTE SG'), { id: 7 }, null];
-  eq(c.importBank(s, list, 5), { added: 2, foreign: 1 }); eq(d.tx.slice(1).map(t => [t.amount, t.cat, t.bank]), [[550, 'd-food', true], [199, 'd-transit', true], [1000, 'd-other', true]]);
-  d.tx.pop(); eq(c.importBank(s, list, 6), { added: 0, foreign: 0 }); // a deleted payment stays deleted
+  eq(c.importBank(s, list, 5, { from: T, name: 'Blue' }), { added: 2, foreign: 1 }); eq([d.commute.on, d.tx[1].card], [false, 'Blue']); eq(d.tx.slice(1).map(t => [t.amount, t.cat, t.bank]), [[550, 'd-food', true], [199, 'd-transit', true], [1000, 'd-other', true]]);
+  d.tx.pop(); eq(c.importBank(s, list, 6, { from: T }), { added: 0, foreign: 0 }); // a deleted payment stays deleted
   eq(c.importBank(s, [p('8', 1000, 'MYSTERY PTE SG'), p('9', 1000, 'MYSTERY PTE SG')], 7).added, 2); // same price twice in a day is two payments
   s.settings.start = T; eq(c.importBank(s, [p('10', 300, 'X'), p('11', 400, 'REWE', T, 'EUR')], 8), { added: 1, foreign: 1 }); // away: S$ still tracked, spending abroad isn't
+});
+test('income from bank emails', () => {
+  const s = D(), d = s.daily; d.tx = [dx(T, 8000, 'i-gift')];
+  const p = (id, amount, shop, kind = 'in') => ({ id, amount, shop, kind, date: T, cur: 'SGD' });
+  eq(c.importBank(s, [p('1', 250000, 'ACME SALARY'), p('2', 8000, 'A FRIEND'), p('3', 500, 'LUNCH CLUB'), p('4', 500, 'SALARY BAR', 'out')], 1).added, 3);
+  eq(d.tx.map(t => t.cat), ['i-gift', 'i-salary', 'i-other', 'd-other']); eq(c.dailyStats(s, T.slice(0, 7)).income, 258500);
 });
 test('subscriptions: monthly, during the exchange, counted once with the card', () => {
   const s = D({ start: '2027-02-01' }), d = s.daily, p = (id, date, amount = 1500) => ({ id, amount, shop: 'NETFLIX', date, cur: 'SGD' });
@@ -166,7 +172,7 @@ test('recurring costs: monthly charges found, regular shops ignored', () => {
 test('auto tracking off: nothing is added, and nothing is filled in later', () => {
   const s = D(), d = s.daily; Object.assign(d.commute, { on: true, fare: 100, trips: 2, last: '2027-01-07' });
   c.setAuto(s, false, '2027-01-08'); eq(c.runCommute(s, '2027-01-08'), 0);
-  c.setAuto(s, true, '2027-01-13'); eq(c.runCommute(s, '2027-01-13'), 1); eq([d.tx[0].date, d.bank.from], ['2027-01-13', '2027-01-13']);
+  c.setAuto(s, true, '2027-01-13'); eq(c.runCommute(s, '2027-01-13'), 1); eq(d.tx[0].date, '2027-01-13');
 });
 test('older saves and backups gain an empty everyday tab; clearing one side leaves the other', () => {
   const old = S(); delete old.daily; old.tx = [tx(T, 5)];

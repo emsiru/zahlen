@@ -25,7 +25,7 @@ export function freshState() {
       cur: 'SGD', budget: 0, opening: 0, tx: [],
       commute: { on: false, fare: 0, trips: 2, days: [1, 2, 3, 4, 5], last: '' },
       auto: true, subs: [], found: [], notSubs: [],
-      bank: { from: '', last: 0, seen: [] }, // card payments; the link and key are stored apart, so backups never hold them
+      cardFares: false, bank: { seen: [] }, // card payments; links and keys are stored apart, so backups never hold them
       favs: [{ id: 'd1', note: 'Kopi', amount: 150, cat: 'd-drinks' }, { id: 'd2', note: 'Lunch', amount: 500, cat: 'd-food' }],
     },
     favs: [
@@ -279,23 +279,28 @@ const plainName = s => norm(s).split(/\s+/).filter(w => !/\d/.test(w)).join(' ')
 const sameName = (a, b) => { const [x, y] = [plainName(a || ''), plainName(b || '')].sort((p, q) => p.length - q.length); return x.length > 2 && y.includes(x); };
 const close = (a, b) => Math.abs(a - b) <= Math.max(a, b) * .1;
 const isCharge = (name, amount, note, paid) => amount === paid || (sameName(name, note) && close(amount, paid)); // bills can vary a little
-// Adds card payments not seen before. A matching entry typed in by hand is linked instead of repeated.
-export function importBank(state, items, now) {
+function catFor(note, tx, income) {
+  const g = guessCat(note, tx, DAILY_KEYWORDS); return g?.startsWith('i-') === income ? g : income ? 'i-other' : 'd-other';
+}
+// Adds card payments and income not seen before. A matching entry typed in by hand is linked instead of repeated.
+export function importBank(state, items, now, { from = '', name = 'Card' } = {}) {
+  startBank(state, items, from);
   const { daily: d, settings: s } = state, { bank: b, tx } = d, seen = new Set(b.seen), out = { added: 0, foreign: 0 };
   for (const p of items) {
     if (!p || typeof p.id !== 'string' || !(p.amount > 0) || !/^\d{4}-\d\d-\d\d$/.test(p.date) || seen.has(p.id)) continue;
     const away = s.start && p.date >= s.start && p.date <= endDate(s), note = shopName(p.shop);
-    if (p.date < b.from) continue;
+    if (p.date < from) continue;
     seen.add(p.id);
     if (note === 'BUS/MRT' && p.amount <= 10) continue; // SimplyGo's 10 cent card check, refunded later
     if ((away && p.cur !== d.cur) || (p.cur !== 'EUR' && !s.rates[p.cur])) // spending abroad belongs to the exchange, not here
       { out.foreign++; continue; }
     const amount = p.cur === d.cur ? p.amount : Math.round(toEur(p.amount, p.cur, s.rates) * s.rates[d.cur]);
-    const same = tx.find(t => !t.bank && !t.auto && !isIncome(t) && ((t.date === p.date && t.amount === amount) || (t.sub && near(t.date, p.date) && isCharge(t.note, t.amount, note, amount))));
-    if (same) { same.bank = true; same.amount = amount; continue; }
-    tx.push({ id: `bank-${p.id}`, at: now + out.added, date: p.date, amount, note, cat: guessCat(note, tx, DAILY_KEYWORDS) || 'd-other', bank: true }); out.added++;
+    const income = p.kind === 'in';
+    const same = tx.find(t => !t.bank && !t.auto && isIncome(t) === income && ((t.date === p.date && t.amount === amount) || (t.sub && near(t.date, p.date) && isCharge(t.note, t.amount, note, amount))));
+    if (same) { same.bank = true; same.card = name; same.amount = amount; continue; }
+    tx.push({ id: `bank-${p.id}`, at: now + out.added, date: p.date, amount, note, cat: catFor(note, tx, income), bank: true, card: name }); out.added++;
   }
-  b.seen = [...seen].slice(-1000); b.last = now;
+  b.seen = [...seen].slice(-1000);
   return out;
 }
 // Adds each subscription on its day every month, during the exchange too. Returns how many were added.
@@ -338,12 +343,12 @@ export function subIdeas(state, today) {
 // Nothing is filled in for the time it was off.
 export function setAuto(state, on, today) {
   const d = state.daily; d.auto = on;
-  if (on) { d.commute.last = addDays(today, -1); d.bank = { ...d.bank, from: today, last: 0 }; }
+  if (on) { d.commute.last = addDays(today, -1); }
 }
-// Real fares replace the estimates from the day the card is connected.
-export function startBank(state, from) {
-  const d = state.daily;
-  d.bank = { ...d.bank, from, last: 0 }; d.commute.on = false; d.tx = d.tx.filter(t => !(t.auto && t.date >= from));
+// Once a card shows MRT or bus fares, they replace the estimates. A card never used for travel leaves them alone.
+export function startBank(state, items, from) {
+  const d = state.daily; if (d.cardFares || !items.some(p => /^BUS\/MRT/i.test(p?.shop))) return;
+  d.cardFares = true; d.commute.on = false; d.tx = d.tx.filter(t => !(t.auto && t.date >= from));
 }
 
 // Positive: they owe me. Negative: I owe them.
