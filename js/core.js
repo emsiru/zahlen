@@ -17,13 +17,14 @@ export function addMonths(s, n) {
 export function freshState() {
   return {
     v: 1,
-    settings: { budget: 99200, months: 5, start: '', region: 'BY', city: 'Munich', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '', since: '', theme: 'green', mode: 'auto', tab: 'today' },
+    settings: { budget: 99200, months: 5, start: '', region: 'BY', city: 'Munich', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '', since: '', theme: 'green', mode: 'auto', tab: 'today', use: 'exchange' },
     tx: [], bills: [], trips: [], people: [], settlements: [], cash: [], checklist: {},
     pfand: { single: 0, reuse: 0, beer: 0 },
     // Everyday tab. Amounts are cents of daily.cur, never euros.
     daily: {
       cur: 'SGD', budget: 0, opening: 0, tx: [],
       commute: { on: false, fare: 0, trips: 2, days: [1, 2, 3, 4, 5], last: '' },
+      auto: true, subs: [],
       bank: { from: '', last: 0, seen: [] }, // card payments; the link and key are stored apart, so backups never hold them
       favs: [{ id: 'd1', note: 'Kopi', amount: 150, cat: 'd-drinks' }, { id: 'd2', note: 'Lunch', amount: 500, cat: 'd-food' }],
     },
@@ -46,7 +47,7 @@ export function normaliseState(raw) {
   for (const k of ['bills', 'trips', 'people', 'settlements', 'cash', 'favs']) if (!Array.isArray(s[k])) s[k] = [];
   s.daily = { ...f.daily, ...raw.daily, commute: { ...f.daily.commute, ...raw.daily?.commute }, bank: { ...f.daily.bank, ...raw.daily?.bank } };
   if (!Array.isArray(s.daily.bank.seen)) s.daily.bank.seen = [];
-  for (const k of ['tx', 'favs']) if (!Array.isArray(s.daily[k])) s.daily[k] = [];
+  for (const k of ['tx', 'favs', 'subs']) if (!Array.isArray(s.daily[k])) s.daily[k] = [];
   if (![...s.tx, ...s.daily.tx].every(t => t && Number.isFinite(t.amount) && /^\d{4}-\d\d-\d\d$/.test(t.date))) throw new Error('This backup contains damaged entries.');
   return s;
 }
@@ -257,7 +258,7 @@ export function tripSavings(state) {
 // Adds the usual journeys for every chosen day since the last run. Skips the exchange itself. Returns how many were added.
 export function runCommute(state, today) {
   const { commute: k, tx } = state.daily, s = state.settings;
-  if (!k.on || !k.fare || k.last >= today) return 0;
+  if (!state.daily.auto || !k.on || !k.fare || k.last >= today) return 0;
   const earliest = addDays(today, -60); let n = 0;
   for (let d = [addDays(k.last || addDays(today, -1), 1), earliest].sort()[1]; d <= today; d = addDays(d, 1)) {
     const away = s.start && d >= s.start && d <= endDate(s), id = `commute-${d}`;
@@ -273,23 +274,46 @@ export function shopName(raw) {
   const s = String(raw).replace(/\*/g, ' ').replace(/\s+/g, ' ').trim().replace(/(.)\s+[A-Z]{2}$/, '$1').replace(/(.)\s+SINGAPORE$/i, '$1').slice(0, 40).trim();
   return /^BUS\/MRT/i.test(s) ? 'BUS/MRT' : s.toLowerCase().replace(/(^|[\s\-(&@])\p{L}/gu, m => m.toUpperCase());
 }
+const near = (a, b) => Math.abs(daysBetween(a, b)) <= 3; // cards are often charged a day or two late
 // Adds card payments not seen before. A matching entry typed in by hand is linked instead of repeated.
 export function importBank(state, items, now) {
   const { daily: d, settings: s } = state, { bank: b, tx } = d, seen = new Set(b.seen), out = { added: 0, foreign: 0 };
   for (const p of items) {
     if (!p || typeof p.id !== 'string' || !(p.amount > 0) || !/^\d{4}-\d\d-\d\d$/.test(p.date) || seen.has(p.id)) continue;
     const away = s.start && p.date >= s.start && p.date <= endDate(s), note = shopName(p.shop);
-    if (p.date < b.from || away) continue;
+    if (p.date < b.from) continue;
     seen.add(p.id);
     if (note === 'BUS/MRT' && p.amount <= 10) continue; // SimplyGo's 10 cent card check, refunded later
-    if (p.cur !== 'EUR' && !s.rates[p.cur]) { out.foreign++; continue; }
+    if ((away && p.cur !== d.cur) || (p.cur !== 'EUR' && !s.rates[p.cur])) // spending abroad belongs to the exchange, not here
+      { out.foreign++; continue; }
     const amount = p.cur === d.cur ? p.amount : Math.round(toEur(p.amount, p.cur, s.rates) * s.rates[d.cur]);
-    const same = tx.find(t => !t.bank && !t.auto && !isIncome(t) && t.date === p.date && t.amount === amount);
+    const same = tx.find(t => !t.bank && !t.auto && !isIncome(t) && t.amount === amount && (t.date === p.date || (t.sub && near(t.date, p.date))));
     if (same) { same.bank = true; continue; }
     tx.push({ id: `bank-${p.id}`, at: now + out.added, date: p.date, amount, note, cat: guessCat(note, tx, DAILY_KEYWORDS) || 'd-other', bank: true }); out.added++;
   }
   b.seen = [...seen].slice(-1000); b.last = now;
   return out;
+}
+// Adds each subscription on its day every month, during the exchange too. Returns how many were added.
+export function runSubs(state, today) {
+  const { subs, tx } = state.daily; let n = 0;
+  for (const b of subs) {
+    const last = b.last || addDays(today, -1); if (last >= today) continue;
+    for (let ym = monthOf(last); ym <= monthOf(today); ym = shiftMonth(ym, 1)) {
+      const end = monthEnd(ym), raw = `${ym}-${String(b.day).padStart(2, '0')}`, date = raw > end ? end : raw, id = `sub-${b.id}-${date}`;
+      if (date <= last || date > today || tx.some(t => t.id === id)) continue;
+      const paid = tx.find(t => t.bank && !t.sub && t.amount === b.amount && near(t.date, date));
+      if (paid) { paid.sub = b.id; continue; }
+      tx.push({ id, at: 0, date, amount: b.amount, cat: b.cat, note: b.name, sub: b.id }); n++;
+    }
+    b.last = today;
+  }
+  return n;
+}
+// Nothing is filled in for the time it was off.
+export function setAuto(state, on, today) {
+  const d = state.daily; d.auto = on;
+  if (on) { d.commute.last = addDays(today, -1); d.bank = { ...d.bank, from: today, last: 0 }; }
 }
 // Real fares replace the estimates from the day the card is connected.
 export function startBank(state, from) {

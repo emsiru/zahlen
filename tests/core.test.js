@@ -143,7 +143,20 @@ test('card payments: added once, linked to typed entries, real fares replace est
   eq(c.importBank(s, list, 5), { added: 2, foreign: 1 }); eq(d.tx.slice(1).map(t => [t.amount, t.cat, t.bank]), [[550, 'd-food', true], [199, 'd-transit', true], [1000, 'd-other', true]]);
   d.tx.pop(); eq(c.importBank(s, list, 6), { added: 0, foreign: 0 }); // a deleted payment stays deleted
   eq(c.importBank(s, [p('8', 1000, 'MYSTERY PTE SG'), p('9', 1000, 'MYSTERY PTE SG')], 7).added, 2); // same price twice in a day is two payments
-  s.settings.start = T; eq(c.importBank(s, [p('10', 300, 'X')], 8).added, 0);
+  s.settings.start = T; eq(c.importBank(s, [p('10', 300, 'X'), p('11', 400, 'REWE', T, 'EUR')], 8), { added: 1, foreign: 1 }); // away: S$ still tracked, spending abroad isn't
+});
+test('subscriptions: monthly, during the exchange, counted once with the card', () => {
+  const s = D({ start: '2027-02-01' }), d = s.daily, p = (id, date, amount = 1500) => ({ id, amount, shop: 'NETFLIX', date, cur: 'SGD' });
+  d.auto = false; d.subs = [{ id: 'n', name: 'Netflix', amount: 1500, cat: 'd-bills', day: 31, last: '2027-01-30' }];
+  eq(c.runSubs(s, '2027-03-01'), 2); eq(d.tx.map(t => t.date), ['2027-01-31', '2027-02-28']); eq(c.runSubs(s, '2027-03-01'), 0);
+  d.tx.pop(); eq(c.runSubs(s, '2027-03-02'), 0); // a deleted one stays deleted
+  eq(c.importBank(s, [p('a', '2027-02-02')], 1).added, 0); eq([d.tx.length, d.tx[0].bank], [1, true]); // card charged late
+  eq(c.importBank(s, [p('b', '2027-03-30')], 2).added, 1); eq(c.runSubs(s, '2027-03-31'), 0); eq(d.tx.length, 2); // card charged early
+});
+test('auto tracking off: nothing is added, and nothing is filled in later', () => {
+  const s = D(), d = s.daily; Object.assign(d.commute, { on: true, fare: 100, trips: 2, last: '2027-01-07' });
+  c.setAuto(s, false, '2027-01-08'); eq(c.runCommute(s, '2027-01-08'), 0);
+  c.setAuto(s, true, '2027-01-13'); eq(c.runCommute(s, '2027-01-13'), 1); eq([d.tx[0].date, d.bank.from], ['2027-01-13', '2027-01-13']);
 });
 test('older saves and backups gain an empty everyday tab; clearing one side leaves the other', () => {
   const old = S(); delete old.daily; old.tx = [tx(T, 5)];

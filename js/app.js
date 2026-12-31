@@ -2,7 +2,7 @@ import * as c from './core.js';
 import { CATS, DCATS, ICATS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.5';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.6';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -51,7 +51,7 @@ const monthName = (ym, o = { month: 'long', year: 'numeric' }) => dt(`${ym}-01`,
 const plural = (n, w) => `${n} ${n === 1 ? w : w.endsWith('ry') ? `${w.slice(0, -1)}ies` : `${w}s`}`;
 
 /* ---------- ui state ---------- */
-const ui = { tab: state.settings.tab === 'daily' ? 'daily' : 'today', month: c.monthOf(today()), q: '', cat: '', sheet: null, arg: null, add: null, lastSafe: null };
+const ui = { tab: state.settings.tab === 'daily' || state.settings.use === 'everyday' ? 'daily' : 'today', month: c.monthOf(today()), q: '', cat: '', sheet: null, arg: null, add: null, lastSafe: null };
 
 /* ---------- shared pieces ---------- */
 const row = (icon, title, sub, end, act, id = '') => `<button class="row" data-act="${act}" data-id="${esc(id)}">${icon ? `<span class="chip-ic">${ic(icon)}</span>` : ''}<span class="grow"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${end === undefined ? ic('chevron-right', 'dim') : `<span class="end">${end}</span>`}</button>`;
@@ -171,7 +171,10 @@ function viewGermany() {
 /* ---------- Everyday ---------- */
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const commuteText = k => { const ds = [1, 2, 3, 4, 5, 6, 0].filter(d => k.days.includes(d)), all = ds.join(''); return `${day$(k.fare * k.trips)} ${all === '12345' ? 'on weekdays' : all === '1234560' ? 'every day' : `on ${ds.map(d => DAYS[d]).join(', ')}`}`; };
-const dailyRow = t => row(catById(t.cat).icon, t.note || catById(t.cat).name, [t.note ? catById(t.cat).name : '', t.auto ? 'Added automatically' : t.bank ? 'Trust card' : ''].filter(Boolean).join(' · '), `<b class="num">${c.isIncome(t) ? '+' : ''}${day$(t.amount)}</b>`, 'edit-daily', t.id);
+const dailyRow = t => row(catById(t.cat).icon, t.note || catById(t.cat).name, [t.note ? catById(t.cat).name : '', t.auto ? 'Added automatically' : t.bank ? 'Trust card' : t.sub ? 'Subscription' : ''].filter(Boolean).join(' · '), `<b class="num">${c.isIncome(t) ? '+' : ''}${day$(t.amount)}</b>`, 'edit-daily', t.id);
+const autoRow = () => `<button class="row" role="switch" aria-checked="${state.daily.auto}" data-act="auto"><span class="chip-ic">${ic('sun')}</span><span class="grow"><b>Auto tracking</b><small>Card payments and MRT &amp; bus fares</small></span><i class="switch"></i></button>`;
+const useSeg = () => `<div class="seg" role="group" aria-label="App mode">${[['exchange', 'Exchange'], ['everyday', 'Everyday']].map(([id, n]) => `<button data-act="use" data-id="${id}" aria-pressed="${state.settings.use === id}">${n}</button>`).join('')}</div>`;
+const usePanel = () => `<div class="card pad"><b>App mode</b>${useSeg()}<p class="dim small">Exchange shows everything. Everyday shows only your day-to-day money. Both keep tracking subscriptions, and nothing is deleted when you switch.</p></div>`;
 const bankLink = () => { try { return JSON.parse(localStorage.getItem(BANK_KEY)); } catch { return null; } };
 const bankText = () => { const at = state.daily.bank.last; return ui.bankError || (at ? `Checked ${dayName(c.iso(new Date(at))).replace(/^(Today|Yesterday)$/, m => m.toLowerCase())} at ${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet'); };
 // Shown on Today until the exchange starts.
@@ -189,11 +192,12 @@ function savingsCard() {
 }
 function viewDaily() {
   const d = state.daily, m = c.dailyStats(state, ui.month), k = d.commute, cats = c.byCategory(m.tx.filter(t => !c.isIncome(t))), max = cats[0]?.[1] || 1;
-  return `<header class="top"><div><small>Separate from your exchange</small><h1>Everyday</h1></div><button class="round" data-act="open" data-id="dsettings" aria-label="Everyday settings">${ic('settings')}</button></header>
+  return `<header class="top"><div><small>${state.settings.use === 'everyday' ? dt(today(), { weekday: 'long', day: 'numeric', month: 'long' }) : 'Separate from your exchange'}</small><h1>Everyday</h1></div><button class="round" data-act="open" data-id="dsettings" aria-label="Everyday settings">${ic('settings')}</button></header>
   ${savingsCard()}
   <form class="quick" data-form="dquick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “lunch 5.50”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
   <div class="favs" role="group" aria-label="Favourites">${d.favs.map(f => `<button class="pill" data-act="dfav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${day$(f.amount)}</span></button>`).join('')}<button class="pill dim" data-act="dfavs">Edit</button></div>
-  <div class="card">${row('credit-card', 'Trust card', bankLink() ? bankText() : 'Add your card payments automatically', undefined, 'open', 'bank')}${bankLink() ? '' : row('tram-front', 'MRT & bus auto-log', k.on ? commuteText(k) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
+  <div class="card">${row('repeat', 'Subscriptions', d.subs.length ? `${day$(c.sum(d.subs, b => b.amount))} a month` : 'Netflix, phone plan and other monthly costs', undefined, 'open', 'subs')}</div>
+  <div class="card">${autoRow()}${!d.auto ? '' : row('credit-card', 'Trust card', bankLink() ? bankText() : 'Add your card payments automatically', undefined, 'open', 'bank')}${!d.auto || bankLink() ? '' : row('tram-front', 'MRT & bus auto-log', k.on ? commuteText(k) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
   ${backupNotice()}
   ${monthNav()}
   <div class="card pad"><dl class="trio"><div><dt>Income</dt><dd class="num">${day$(m.income)}</dd></div><div><dt>Spent</dt><dd class="num">${day$(m.spent)}</dd></div><div><dt>Left over</dt><dd class="num">${day$(m.left)}</dd></div></dl>${d.budget ? meter(m.spent, d.budget, day$) : ''}</div>
@@ -240,14 +244,23 @@ const SHEETS = {
     <button class="primary">${k.on ? 'Save changes' : 'Turn on'}</button></form>${k.on ? '<button class="secondary" data-act="commute-off">Turn off</button>' : ''}<p class="dim note">It pauses by itself during your exchange dates.</p>`;
   },
   bank() {
-    if (bankLink()) return `${head('Trust card')}<div class="card pad"><b>Connected</b><p class="dim" id="bankstate">${esc(bankText())}</p><p class="dim">New card payments are added when you open Zahlen. PayNow, transfers and refunds aren’t included.</p><button class="primary" data-act="bank-now">Check now</button></div><button class="secondary danger" data-act="bank-off">Disconnect</button><p class="dim note">Pauses during your exchange dates. Delete a payment here and it stays deleted.</p>`;
+    if (bankLink()) return `${head('Trust card')}<div class="card pad"><b>Connected</b><p class="dim" id="bankstate">${esc(bankText())}</p><p class="dim">New card payments are added when you open Zahlen. PayNow, transfers and refunds aren’t included.</p><button class="primary" data-act="bank-now">Check now</button></div><button class="secondary danger" data-act="bank-off">Disconnect</button><p class="dim note">During your exchange, S$ payments such as subscriptions are still added. Log payments in other currencies yourself. A payment you delete stays deleted.</p>`;
     return `${head('Trust card')}<p class="lead">Adds card payments from Trust’s emails, using a private script in your own Google account.</p>
     <form data-form="bank" class="card pad">${field('Script link', inp('url', '', 'type="url" required autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/…/exec"'))}${field('Private key', inp('key', '', 'type="password" required autocomplete="off"'), 'Kept only on this phone, and left out of backups.')}${field('Add payments from', inp('from', today(), `type="date" required max="${today()}"`), 'Up to 90 days back.')}<button class="primary">Connect</button></form>
     <p class="dim note">Real MRT and bus fares replace the auto-log from that date, so it turns off.</p>`;
   },
+  subs() {
+    const l = state.daily.subs;
+    return `${head('Subscriptions')}<p class="lead">Added to Everyday on their day each month, even during your exchange and with auto tracking off.</p>${l.length ? `<div class="card">${l.map(b => row(catById(b.cat).icon, b.name, `Monthly on day ${b.day}`, `<b class="num">${day$(b.amount)}</b>`, 'sub', b.id)).join('')}</div>` : ''}<button class="primary" data-act="sub">Add a subscription</button><p class="dim note">If Trust reports the same amount within 3 days, it’s counted once.</p>`;
+  },
+  sub() {
+    const b = ui.arg;
+    return `${head(b.id ? 'Edit subscription' : 'New subscription', 'subs')}<form data-form="sub" class="card pad">${field('Name', inp('name', b.name, 'required maxlength="40" placeholder="Netflix"'))}${field('Amount in S$', amtD('amount', b.amount, 'required'))}${field('Day of the month', inp('day', b.day || +today().slice(8), 'type="number" inputmode="numeric" min="1" max="31" required'))}${field('Category', catSelect(b.cat || 'd-bills', DCATS))}<button class="primary">Save</button></form>
+    ${b.id ? `<button class="secondary danger" data-act="del-sub" data-id="${b.id}">${ic('trash-2')}Delete subscription</button><p class="dim note">Past entries are kept.</p>` : ''}`;
+  },
   dsettings() {
     const d = state.daily;
-    return `${head('Everyday settings')}<form data-form="dsettings" class="card pad">${field('Savings you already have for the trip', amtD('opening', d.opening), 'Optional. Added to what you save from here.')}${field('Monthly spending limit', amtD('budget', d.budget), 'Optional. Shows how much of it you’ve used.')}<button class="primary">Save</button></form>
+    return `${head('Everyday settings')}${usePanel()}<div class="card">${autoRow()}</div><form data-form="dsettings" class="card pad">${field('Savings you already have for the trip', amtD('opening', d.opening), 'Optional. Added to what you save from here.')}${field('Monthly spending limit', amtD('budget', d.budget), 'Optional. Shows how much of it you’ve used.')}<button class="primary">Save</button></form>
     <div class="card">${row('star', 'Favourites', plural(d.favs.length, 'shortcut'), undefined, 'dfavs')}${row('file-text', 'Export to spreadsheet', 'Everyday income and expenses', undefined, 'dcsv')}${row('settings', 'App settings', 'Colours, backup, reset', undefined, 'open', 'settings')}</div>`;
   },
   add() {
@@ -328,7 +341,7 @@ const SHEETS = {
   },
   settings() {
     const s = state.settings;
-    return `${head('Settings')}<div class="card pad"><b>Colour</b><div class="swatches" role="group" aria-label="Colour">${THEMES.map(([id, n]) => `<button data-act="theme" data-id="${id}" data-theme="${id}" aria-pressed="${s.theme === id}"><i>${ic('check')}</i><span>${n}</span></button>`).join('')}</div>
+    return `${head('Settings')}${usePanel()}<div class="card pad"><b>Colour</b><div class="swatches" role="group" aria-label="Colour">${THEMES.map(([id, n]) => `<button data-act="theme" data-id="${id}" data-theme="${id}" aria-pressed="${s.theme === id}"><i>${ic('check')}</i><span>${n}</span></button>`).join('')}</div>
     <div class="seg" role="group" aria-label="Light or dark">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([id, n]) => `<button data-act="mode" data-id="${id}" aria-pressed="${s.mode === id}">${n}</button>`).join('')}</div></div>
     <form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
     <div class="field"><label for="rate"><span>${s.home} for €1</span></label><div class="inline"><input id="rate" name="rate" value="${s.rates[s.home]}" inputmode="decimal" aria-describedby="ratenote"><button type="button" class="pill" data-act="rate-now">Update now</button></div><small id="ratenote">${rateNote()}</small></div><button class="primary">Save settings</button></form>
@@ -338,7 +351,7 @@ const SHEETS = {
   reset() {
     return `${head('Reset', 'settings')}<p class="lead">Your data exists only on this device. Save a backup first if you might want it again.</p>
     <div class="card">${row('download', 'Back up first', state.settings.lastBackup ? `Last saved ${dayName(state.settings.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}</div>
-    <h3>Choose what to reset</h3><div class="card">${row('receipt-text', 'Clear exchange history', 'Deletes expenses, trips, cash, Pfand and shared costs. Keeps your settings, bills and favourites.', undefined, 'reset-ask', 'history')}${row('wallet', 'Clear everyday history', 'Deletes everyday expenses, income and starting savings. Keeps your auto-log and favourites.', undefined, 'reset-ask', 'daily')}${row('trash-2', 'Erase everything', 'Deletes your settings, bills and favourites too, then starts from the welcome screen.', undefined, 'reset-ask', 'all')}</div>`;
+    <h3>Choose what to reset</h3><div class="card">${row('receipt-text', 'Clear exchange history', 'Deletes expenses, trips, cash, Pfand and shared costs. Keeps your settings, bills and favourites.', undefined, 'reset-ask', 'history')}${row('wallet', 'Clear everyday history', 'Deletes everyday expenses, income and starting savings. Keeps your subscriptions, auto tracking and favourites.', undefined, 'reset-ask', 'daily')}${row('trash-2', 'Erase everything', 'Deletes your settings, bills and favourites too, then starts from the welcome screen.', undefined, 'reset-ask', 'all')}</div>`;
   },
   // The two steps swap button positions, so tapping twice by accident lands on the safe choice.
   confirm() {
@@ -359,6 +372,8 @@ function setupFields() {
 const VIEWS = { today: viewToday, activity: viewActivity, insights: viewInsights, germany: viewGermany, daily: viewDaily };
 function render() {
   ui.stale = false;
+  document.documentElement.dataset.use = state.settings.use;
+  if (state.settings.use === 'everyday') ui.tab = 'daily';
   main.innerHTML = VIEWS[ui.tab]();
   document.querySelectorAll('nav [data-tab]').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#new').setAttribute('aria-label', ui.tab === 'daily' ? 'Add everyday entry' : 'Add expense');
@@ -420,7 +435,7 @@ function saveDaily() {
   if (!old) return addDaily(t);
   Object.assign(old, t, { auto: false }); commit(); toast('Entry updated');
 }
-const syncCommute = () => { const before = state.daily.commute.last, n = c.runCommute(state, today()); if (before !== state.daily.commute.last) save(); return n; };
+const syncCommute = () => { const mark = () => state.daily.commute.last + state.daily.subs.map(b => b.last), before = mark(), n = c.runCommute(state, today()) + c.runSubs(state, today()); if (before !== mark()) save(); return n; };
 function saveAdd() {
   if (ui.add.daily) return saveDaily();
   const a = ui.add, cents = c.parseAmount(a.str), old = state.tx.find(t => t.id === a.id), s = state.settings;
@@ -480,6 +495,14 @@ const ACT = {
   dfav: id => { const f = state.daily.favs.find(x => x.id === id); addDaily({ date: today(), amount: f.amount, cat: f.cat, note: f.note }); },
   dfavs: () => openSheet('favs', 'daily'),
   dcsv: () => shareFile(`zahlen-everyday-${today()}.csv`, '\ufeff' + c.dailyCsv(state), 'text/csv'),
+  auto: (_, el) => {
+    const on = !state.daily.auto; c.setAuto(state, on, today()); syncCommute(); save();
+    if (ui.sheet) { el.setAttribute('aria-checked', on); ui.stale = true; } else { render(); main.querySelector('[data-act=auto]').focus(); }
+    toast(on ? 'Auto tracking is on, starting today' : 'Auto tracking is off. Past entries are kept.'); if (on) syncBank();
+  },
+  use: (id, el) => { state.settings.use = id; if (id === 'everyday') state.settings.tab = 'daily'; else ui.tab = state.settings.tab = 'today'; save(); ui.stale = true; pressOnly(el); },
+  sub: id => openSheet('sub', state.daily.subs.find(b => b.id === id) || {}),
+  'del-sub': id => { state.daily.subs = state.daily.subs.filter(b => b.id !== id); openSheet('subs'); commit(); },
   'bank-now': async (_, el) => { el.disabled = true; await syncBank(true); if (el.isConnected) { el.disabled = false; $('#bankstate').textContent = bankText(); } },
   'bank-off': () => { localStorage.removeItem(BANK_KEY); ui.bankError = ''; sheet.close(); commit(); toast('Disconnected. Past entries are kept.'); },
   'commute-off': () => { state.daily.commute.on = false; sheet.close(); commit(); toast('Auto-log is off. Past entries are kept.'); },
@@ -583,6 +606,12 @@ const FORM = {
     if (!r.ok) { btn.disabled = false; btn.textContent = 'Connect'; return toast(r.message); }
     localStorage.setItem(BANK_KEY, JSON.stringify({ url, key })); c.startBank(state, d.from); ui.bankError = '';
     const n = c.importBank(state, r.items, Date.now()); if (ui.sheet === 'bank') sheet.close(); commit(); toast(`Connected. ${bankSummary(n)}`);
+  },
+  sub: d => {
+    const amount = amountOf(d, 'amount'), b = ui.arg; if (!amount) return toast('Enter an amount');
+    const next = { name: d.name.trim(), amount, cat: d.cat, day: Math.min(31, Math.max(1, Math.round(+d.day) || 1)) };
+    b.id ? Object.assign(b, next) : state.daily.subs.push({ id: uid(), last: c.addDays(today(), -1), ...next });
+    const n = syncCommute(); openSheet('subs'); commit(); toast(n ? 'Saved. Today’s payment is added.' : 'Subscription saved');
   },
   dsettings: d => { Object.assign(state.daily, { opening: amountOf(d, 'opening'), budget: amountOf(d, 'budget') }); sheet.close(); commit(); toast('Settings saved'); },
   quick: (d, form) => {
@@ -725,11 +754,11 @@ async function askBank({ url, key }, since) {
 let bankBusy = false;
 async function syncBank(force) {
   const link = bankLink(), b = state.daily.bank, age = Date.now() - b.last;
-  if (!link || bankBusy || (!force && (!navigator.onLine || (age >= 0 && age < 5 * 6e4)))) return;
+  if (!state.daily.auto || !link || bankBusy || (!force && (!navigator.onLine || (age >= 0 && age < 5 * 6e4)))) return;
   bankBusy = true;
   // Look back 3 days before the last check, in case an email arrived late.
   const r = await askBank(link, b.last ? b.last - 3 * 864e5 : Date.parse(`${b.from || today()}T00:00`)); bankBusy = false;
-  if (!bankLink()) return;
+  if (!bankLink() || !state.daily.auto) return;
   if (!r.ok) { ui.bankError = r.message; if (force) toast(r.message); return renderIfIdle(); }
   ui.bankError = '';
   const n = c.importBank(state, r.items, Date.now()); save(); renderIfIdle();
