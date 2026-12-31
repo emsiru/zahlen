@@ -15,7 +15,26 @@ export const CATS = [
   { id: 'home', name: 'Rent & deposit', short: 'Rent', icon: 'house', outside: true },
   { id: 'other', name: 'Household & other', short: 'Other', icon: 'washing-machine' },
 ];
-export const catById = id => CATS.find(c => c.id === id) || CATS[CATS.length - 1];
+// Everyday tab: life at home, separate from the exchange. Income ids start with i-.
+export const DCATS = [
+  { id: 'd-transit', name: 'MRT & bus', icon: 'tram-front' },
+  { id: 'd-food', name: 'Food', icon: 'soup' },
+  { id: 'd-drinks', name: 'Drinks', icon: 'coffee' },
+  { id: 'd-groceries', name: 'Groceries', icon: 'shopping-cart' },
+  { id: 'd-ride', name: 'Grab & taxi', icon: 'car-taxi-front' },
+  { id: 'd-shopping', name: 'Shopping', icon: 'shopping-bag' },
+  { id: 'd-fun', name: 'Going out', icon: 'ticket' },
+  { id: 'd-bills', name: 'Bills & subs', icon: 'smartphone' },
+  { id: 'd-health', name: 'Health', icon: 'heart-pulse' },
+  { id: 'd-other', name: 'Other', icon: 'tag' },
+];
+export const ICATS = [
+  { id: 'i-salary', name: 'Salary', icon: 'briefcase-business' },
+  { id: 'i-allowance', name: 'Allowance', icon: 'hand-coins' },
+  { id: 'i-gift', name: 'Gift', icon: 'gift' },
+  { id: 'i-other', name: 'Other income', icon: 'plus' },
+];
+export const catById = id => [...CATS, ...DCATS, ...ICATS].find(c => c.id === id) || CATS[CATS.length - 1];
 
 // Normalised keywords (lower case, umlauts flattened). Matched as whole words; a trailing * matches a word start.
 export const KEYWORDS = {
@@ -33,6 +52,23 @@ export const KEYWORDS = {
   admin: 'expatrio kvr visa anmeldung rundfunkbeitrag gez residence passport post dhl atm bank',
   home: 'rent miete kaution deposit nebenkosten wg',
   other: 'ikea haircut friseur laundry wascherei waschsalon gift household obi bauhaus tedi action woolworth',
+};
+
+export const DAILY_KEYWORDS = {
+  'i-salary': 'salary pay payday paycheck wages stipend internship bonus',
+  'i-allowance': 'allowance',
+  'i-gift': 'angpow angbao angpao',
+  'i-other': 'refund cashback income',
+  'd-transit': 'mrt bus lrt simplygo ezlink ez-link train transit commute',
+  'd-food': 'lunch dinner breakfast supper brunch hawker food koufu foodpanda deliveroo mcdonalds macs kfc subway prata mala noodles noodle rice ramen sushi canteen kopitiam foodcourt',
+  'd-drinks': 'kopi teh coffee starbucks liho koi bbt boba gongcha chagee luckin toastbox drink drinks',
+  'd-groceries': 'ntuc fairprice giant donki cheers 7-eleven groceries grocery supermarket',
+  'd-ride': 'grab gojek tada ryde taxi zig cab',
+  'd-shopping': 'shopee lazada uniqlo amazon taobao daiso popular watsons guardian clothes shoes',
+  'd-fun': 'movie movies cinema gv ktv karaoke bar beer concert bowling game games',
+  'd-bills': 'singtel starhub m1 circles simba spotify netflix icloud phone gym insurance subscription',
+  'd-health': 'doctor clinic polyclinic dentist medicine physio',
+  'd-other': 'gift haircut laundry donation',
 };
 
 // Colours live in app.css under the matching data-theme.

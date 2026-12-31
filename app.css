@@ -46,7 +46,7 @@ main { max-width: 34rem; margin: auto; padding: calc(env(safe-area-inset-top) + 
 h3, h2.h { font-size: 1.05rem; margin: .5rem .25rem -.3rem; } h3 .num, .h .num { font-weight: 500; color: var(--dim); }
 .round { width: 2.75rem; height: 2.75rem; min-width: 44px; min-height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); flex: none; padding: 0; }
 .solid { background: var(--brand); color: var(--on-brand); }
-.card { background: var(--card); border-radius: var(--r); overflow: hidden; } .pad { padding: 1.1rem; display: grid; gap: .6rem; }
+.card { background: var(--card); border-radius: var(--r); overflow: hidden; } .pad { padding: 1.1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
 #list { display: grid; gap: .9rem; } .total { color: var(--dim); padding: 0 .25rem; } .total b { color: var(--ink); }
 
 /* The hero fills like a bottle: the liquid level is what's left of this month's budget. */
@@ -76,7 +76,7 @@ h3, h2.h { font-size: 1.05rem; margin: .5rem .25rem -.3rem; } h3 .num, .h .num {
 .month { display: flex; justify-content: space-between; align-items: center; } .month .round { background: var(--card); }
 .filters { display: flex; flex-wrap: wrap; gap: .5rem; } .search { flex: 1 1 9rem; display: flex; align-items: center; gap: .5rem; background: var(--card); border-radius: 99rem; padding: 0 1rem; color: var(--dim); } .search input { width: 100%; min-width: 0; border: 0; background: none; outline: 0; min-height: 44px; font-size: max(16px, 1rem); color: var(--ink); } .search:focus-within { box-shadow: 0 0 0 2px var(--brand); }
 .filters select { flex: 1 1 9rem; min-width: 0; background: var(--card); border: 0; border-radius: 99rem; padding: 0 .9rem; min-height: 44px; font-size: max(16px, 1rem); }
-.stat { font-size: 2.3rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.stat { font-size: min(2.3rem, 11vw); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
 .meter { height: .6rem; border-radius: 99px; background: var(--track); overflow: hidden; } .meter i { display: block; height: 100%; border-radius: 99px; background: var(--brand); } .meter.warn i { background: var(--warn-fill); } .meter.crit i { background: var(--crit-fill); } .meter + .split .ic { width: 1rem; height: 1rem; vertical-align: -.15em; }
 .bars { padding: .4rem 0; } .bar { display: flex; gap: .8rem; align-items: center; width: 100%; text-align: left; padding: .55rem 1.1rem; min-height: 3.2rem; } .bar > .ic { color: var(--dim); } .bar i { display: block; height: .5rem; margin-top: .35rem; background: var(--brand); border-radius: 0 4px 4px 0; }
 .cols { position: relative; display: flex; height: 12rem; border-bottom: 0; } .cols button { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0; } .plot { flex: 1; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--line); }
@@ -90,6 +90,9 @@ h3, h2.h { font-size: 1.05rem; margin: .5rem .25rem -.3rem; } h3 .num, .h .num {
 .dock > * { pointer-events: auto; } nav { flex: 1; max-width: 26rem; display: flex; padding: .3rem; border-radius: 99px; background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8); box-shadow: var(--shadow), inset 0 0 0 1px var(--edge); }
 nav button { flex: 1; min-width: 0; min-height: 52px; border-radius: 99px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 11px; font-weight: 600; padding: 0; } nav button .ic { width: 22px; height: 22px; } nav [aria-current] { background: var(--track); color: var(--brand); }
 #new { width: 60px; height: 60px; border-radius: 50%; background: var(--brand); color: var(--on-brand); display: grid; place-items: center; box-shadow: var(--shadow); flex: none; } #new .ic { width: 28px; height: 28px; }
+
+/* Five tabs on narrow phones, or with Display Zoom on */
+@media (max-width: 359px) { .dock { padding-inline: .5rem; gap: .4rem; } nav button { font-size: 10px; } #new { width: 54px; height: 54px; } }
 
 /* Sheets */
 dialog { position: fixed; inset: auto 0 0; margin: 0 auto; width: 100%; max-width: 34rem; max-height: calc(100dvh - env(safe-area-inset-top) - .75rem); border: 0; padding: 0 1rem calc(env(safe-area-inset-bottom) + 1rem); background: var(--bg); color: var(--ink); border-radius: 1.9rem 1.9rem 0 0; overflow: auto; overscroll-behavior: contain; outline: 0; }
@@ -126,4 +129,6 @@ fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: .3rem; } leg
 .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(3.6rem, 1fr)); gap: .3rem; } .swatches button { display: grid; justify-items: center; gap: .3rem; padding: .3rem 0; font-size: .74rem; min-height: 44px; }
 .swatches i { width: 2.7rem; height: 2.7rem; border-radius: 50%; display: grid; place-items: center; color: transparent; background: linear-gradient(135deg, var(--liq1) 50%, var(--hero) 50%); } .swatches [aria-pressed=true] { font-weight: 700; } .swatches [aria-pressed=true] i { color: #fff; box-shadow: 0 0 0 2px var(--card), 0 0 0 4.5px var(--brand); }
 .swatches [data-theme=gold] i { background: linear-gradient(135deg, oklch(84% .15 88) 50%, var(--hero) 50%); } .swatches [data-theme=gold][aria-pressed=true] i { color: #fff; } .swatches [data-theme=gold] .ic { filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
-.seg { display: flex; background: var(--fill); border-radius: 99rem; padding: .2rem; } .seg button { flex: 1; min-width: 0; min-height: 44px; border-radius: 99rem; font-size: .9rem; padding: 0 .3rem; } .seg [aria-pressed=true] { background: var(--card); font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.seg { display: flex; background: var(--fill); border-radius: 99rem; padding: .2rem; } .seg button { flex: 1; min-width: 0; min-height: 44px; border-radius: 99rem; font-size: .9rem; padding: 0 .3rem; } .seg [aria-pressed=true] { background: light-dark(#fff, var(--track)); font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: .6rem; } .trio dt { color: var(--dim); font-size: .82rem; } .trio dd { margin: 0; font-weight: 700; font-size: 1.05rem; } .small { font-size: .82rem; }
+.days { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(44px, 2.65rem), 1fr)); gap: 2px; } .days label { position: relative; min-height: 44px; display: grid; place-items: center; border-radius: .8rem; font-size: .85rem; background: var(--fill); } .days input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; } .days label:has(:checked) { background: var(--brand); color: var(--on-brand); font-weight: 600; } .days label:focus-within { outline: 3px solid var(--brand); outline-offset: 2px; }

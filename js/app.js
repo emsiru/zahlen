@@ -1,8 +1,8 @@
 import * as c from './core.js';
-import { CATS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
+import { CATS, DCATS, ICATS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', VERSION = '1.3';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', VERSION = '1.4';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -43,14 +43,15 @@ const money = (cents, cur) => {
 };
 const eur = v => money(v, 'EUR');
 const eur0 = v => eur(Math.round(v / 100) * 100).replace('.00', '');
+const day$ = v => money(v, state.daily.cur);
 const home = v => `≈ ${money(Math.round(v * state.settings.rates[state.settings.home]), state.settings.home)}`;
 const dt = (s, o) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString('en-GB', o); };
 const dayName = d => d === today() ? 'Today' : d === c.addDays(today(), -1) ? 'Yesterday' : d === c.addDays(today(), 1) ? 'Tomorrow' : dt(d, { weekday: 'short', day: 'numeric', month: 'short' });
 const monthName = (ym, o = { month: 'long', year: 'numeric' }) => dt(`${ym}-01`, o);
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n, w) => `${n} ${n === 1 ? w : w.endsWith('ry') ? `${w.slice(0, -1)}ies` : `${w}s`}`;
 
 /* ---------- ui state ---------- */
-const ui = { tab: 'today', month: c.monthOf(today()), q: '', cat: '', sheet: null, arg: null, add: null, lastSafe: null };
+const ui = { tab: state.settings.tab === 'daily' ? 'daily' : 'today', month: c.monthOf(today()), q: '', cat: '', sheet: null, arg: null, add: null, lastSafe: null };
 
 /* ---------- shared pieces ---------- */
 const row = (icon, title, sub, end, act, id = '') => `<button class="row" data-act="${act}" data-id="${esc(id)}">${icon ? `<span class="chip-ic">${ic(icon)}</span>` : ''}<span class="grow"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${end === undefined ? ic('chevron-right', 'dim') : `<span class="end">${end}</span>`}</button>`;
@@ -60,6 +61,11 @@ const txRow = t => {
   return row(catById(t.cat).icon, t.note || catById(t.cat).name, sub, `<b class="num">${eur(c.mine(t))}</b>`, 'edit', t.id);
 };
 const empty = (icon, title, text, btn = '') => `<div class="empty">${ic(icon)}<b>${title}</b><p>${text}</p>${btn}</div>`;
+const byDay = (list, rowOf, total) => Object.entries(Object.groupBy(list, t => t.date)).map(([d, ts]) => `<h2 class="h split">${dayName(d)}<span class="num">${total(ts)}</span></h2><div class="card">${ts.map(rowOf).join('')}</div>`).join('');
+const backupNotice = () => {
+  const last = state.settings.lastBackup, due = state.tx.length + state.daily.tx.length >= 10 && (!last || c.daysBetween(last, today()) >= (installed ? 14 : 7));
+  return due ? `<button class="notice" data-act="backup">${ic('download')}<span><b>Back up your expenses</b><small>They exist only on this phone. Save a copy to Files or iCloud.</small></span></button>` : '';
+};
 const latest = (a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0);
 
 /* ---------- Today ---------- */
@@ -93,13 +99,13 @@ function viewToday() {
   const t = today(), list = state.tx.filter(x => x.date === t).sort(latest);
   const bills = c.dueBills(state, `${c.monthOf(t)}-01`, c.addDays(t, 7));
   const s = state.settings, pf = PFAND.reduce((n, p) => n + p.value * state.pfand[p.id], 0);
-  const stale = state.tx.length >= 10 && (!s.lastBackup || c.daysBetween(s.lastBackup, t) >= (installed ? 14 : 7));
   return `<header class="top"><div><small>${dt(t, { weekday: 'long', day: 'numeric', month: 'long' })}</small><h1>${s.city ? esc(s.city) : 'Today'}</h1></div><button class="round" data-act="open" data-id="settings" aria-label="Settings">${ic('settings')}</button></header>
   ${hero()}
+  ${savingsRow()}
   <form class="quick" data-form="quick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “rewe 23,40”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
   <div class="favs" role="group" aria-label="Favourites">${state.favs.map(f => `<button class="pill" data-act="fav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${eur(f.amount)}</span></button>`).join('')}<button class="pill dim" data-act="open" data-id="favs">Edit</button></div>
   ${closureCard()}
-  ${stale ? `<button class="notice" data-act="backup">${ic('download')}<span><b>Back up your expenses</b><small>They exist only on this phone. Save a copy to Files or iCloud.</small></span></button>` : ''}
+  ${backupNotice()}
   ${bills.length ? `<h2 class="h">Bills due</h2><div class="card">${bills.map(({ bill: b, due }) => `<div class="row static"><span class="chip-ic">${ic(catById(b.cat).icon)}</span><span class="grow"><b>${esc(b.name)}</b><small>${due < t ? 'Was due ' : 'Due '}${dayName(due).replace(/^(Today|Tomorrow|Yesterday)$/, m => m.toLowerCase())} · ${eur(b.amount)}</small></span><button class="pill" data-act="pay" data-id="${b.id}" data-due="${due}">Paid</button></div>`).join('')}</div>` : ''}
   <h2 class="h">Today’s expenses</h2>
   <div class="card">${list.length ? list.map(txRow).join('') : empty('receipt-text', 'Nothing logged today', 'Tap + or a favourite to add an expense.')}</div>
@@ -111,8 +117,7 @@ function activityList() {
   const q = c.norm(ui.q);
   const list = state.tx.filter(t => c.monthOf(t.date) === ui.month && (!ui.cat || t.cat === ui.cat) && (!q || c.norm(`${t.note} ${catById(t.cat).name}`).includes(q))).sort(latest);
   if (!list.length) return `<div class="card">${empty('search', ui.q || ui.cat ? 'No matching expenses' : 'No expenses this month', ui.q || ui.cat ? 'Try another word or category.' : 'Expenses you add will appear here by day.')}</div>`;
-  const days = Object.groupBy ? Object.groupBy(list, t => t.date) : list.reduce((o, t) => ((o[t.date] ||= []).push(t), o), {});
-  return `<p class="total">${plural(list.length, 'expense')} · <b class="num">${eur(c.sum(list))}</b></p>` + Object.entries(days).map(([d, ts]) => `<h2 class="h split">${dayName(d)}<span class="num">${eur(c.sum(ts))}</span></h2><div class="card">${ts.map(txRow).join('')}</div>`).join('');
+  return `<p class="total">${plural(list.length, 'expense')} · <b class="num">${eur(c.sum(list))}</b></p>` + byDay(list, txRow, ts => eur(c.sum(ts)));
 }
 const monthNav = () => `<div class="month"><button class="round" data-act="month" data-id="-1" aria-label="Previous month">${ic('chevron-left')}</button><b aria-live="polite">${monthName(ui.month)}</b><button class="round" data-act="month" data-id="1" aria-label="Next month">${ic('chevron-right')}</button></div>`;
 const viewActivity = () => `<header class="top"><h1>Activity</h1></header>${monthNav()}
@@ -121,9 +126,9 @@ const viewActivity = () => `<header class="top"><h1>Activity</h1></header>${mont
   <div id="list">${activityList()}</div>`;
 
 /* ---------- Insights ---------- */
-function meter(spent, budget) {
+function meter(spent, budget, fmt = eur) {
   const p = budget ? spent / budget : 0, k = p > 1 ? 'crit' : p > .85 ? 'warn' : '';
-  return `<div class="meter ${k}" role="img" aria-label="${Math.round(p * 100)}% of budget used"><i style="width:${Math.min(100, Math.max(0, p * 100))}%"></i></div><p class="split dim"><span>${k === 'crit' ? `${ic('circle-alert')} ${eur(spent - budget)} over` : `${eur(budget - spent)} left`}</span><span class="num">${Math.round(p * 100)}% used</span></p>`;
+  return `<div class="meter ${k}" role="img" aria-label="${Math.round(p * 100)}% of budget used"><i style="width:${Math.min(100, Math.max(0, p * 100))}%"></i></div><p class="split dim"><span>${k === 'crit' ? `${ic('circle-alert')} ${fmt(spent - budget)} over` : `${fmt(budget - spent)} left`}</span><span class="num">${Math.round(p * 100)}% used</span></p>`;
 }
 function monthsChart() {
   const s = state.settings, first = s.start ? c.monthOf(s.start) : c.shiftMonth(c.monthOf(today()), -(s.months - 1)), last = s.start ? c.monthOf(c.endDate(s)) : c.monthOf(today());
@@ -163,30 +168,94 @@ function viewGermany() {
   <div class="card">${row('settings', 'Settings and backup', 'Budget, dates, currency, export', undefined, 'open', 'settings')}</div>`;
 }
 
+/* ---------- Everyday ---------- */
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const commuteText = k => { const ds = [1, 2, 3, 4, 5, 6, 0].filter(d => k.days.includes(d)), all = ds.join(''); return `${day$(k.fare * k.trips)} ${all === '12345' ? 'on weekdays' : all === '1234560' ? 'every day' : `on ${ds.map(d => DAYS[d]).join(', ')}`}`; };
+const dailyRow = t => row(catById(t.cat).icon, t.note || catById(t.cat).name, [t.note ? catById(t.cat).name : '', t.auto ? 'Added automatically' : ''].filter(Boolean).join(' · '), `<b class="num">${c.isIncome(t) ? '+' : ''}${day$(t.amount)}</b>`, 'edit-daily', t.id);
+// Shown on Today until the exchange starts.
+function savingsRow() {
+  const v = c.tripSavings(state), s = state.settings;
+  return v.started && (!s.start || today() < s.start) ? `<div class="card">${row('piggy-bank', v.total < 0 ? 'Behind on trip savings' : 'Saved for your trip', `${day$(v.total)} from your Everyday tab`, `<b class="num">${eur0(v.eur)}</b>`, 'go-daily')}</div>` : '';
+}
+function savingsCard() {
+  const v = c.tripSavings(state), m = state.settings.months;
+  if (!v.started) return `<div class="card">${empty('piggy-bank', 'See what you can save for your trip', 'Add your income. Your spending here is taken off, and what’s left is shown in euros too.', '<button class="pill solid" data-act="add-income">Add income</button>')}</div>`;
+  return `<div class="card pad"><p class="dim">${v.total < 0 ? 'You’ve spent more than you have by' : 'Saved for your trip'}</p><p class="stat num">${day$(Math.abs(v.total))}</p>
+    ${v.total > 0 ? `<p>≈ <b class="num">${eur0(v.eur)}</b>, or about <b class="num">${eur0(v.perMonth)}</b> extra a month for ${plural(m, 'month')}.</p>` : ''}
+    <p class="dim small">${v.opening ? `${day$(v.opening)} savings + ` : ''}${day$(v.income)} income − ${day$(v.spent)} spent</p>
+    <div><button class="pill" data-act="add-income">${ic('plus')}Add income</button></div></div>`;
+}
+function viewDaily() {
+  const d = state.daily, m = c.dailyStats(state, ui.month), k = d.commute, cats = c.byCategory(m.tx.filter(t => !c.isIncome(t))), max = cats[0]?.[1] || 1;
+  return `<header class="top"><div><small>Separate from your exchange</small><h1>Everyday</h1></div><button class="round" data-act="open" data-id="dsettings" aria-label="Everyday settings">${ic('settings')}</button></header>
+  ${savingsCard()}
+  <form class="quick" data-form="dquick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “lunch 5.50”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
+  <div class="favs" role="group" aria-label="Favourites">${d.favs.map(f => `<button class="pill" data-act="dfav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${day$(f.amount)}</span></button>`).join('')}<button class="pill dim" data-act="dfavs">Edit</button></div>
+  <div class="card">${row('tram-front', 'MRT & bus auto-log', k.on ? commuteText(k) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
+  ${backupNotice()}
+  ${monthNav()}
+  <div class="card pad"><dl class="trio"><div><dt>Income</dt><dd class="num">${day$(m.income)}</dd></div><div><dt>Spent</dt><dd class="num">${day$(m.spent)}</dd></div><div><dt>Left over</dt><dd class="num">${day$(m.left)}</dd></div></dl>${d.budget ? meter(m.spent, d.budget, day$) : ''}</div>
+  ${cats.length ? `<h2 class="h">By category</h2><div class="card bars">${cats.map(([id, v]) => `<div class="bar">${ic(catById(id).icon)}<span class="grow"><span class="split"><span>${catById(id).name}</span><b class="num">${day$(v)}</b></span><i style="width:${Math.max(1, v / max * 100)}%"></i></span></div>`).join('')}</div>` : ''}
+  ${m.tx.length ? byDay([...m.tx].sort(latest), dailyRow, ts => { const n = c.sum(ts.filter(t => !c.isIncome(t))); return n ? day$(n) : ''; }) : `<div class="card">${empty('wallet', 'Nothing logged this month', 'Tap + or a favourite to add everyday spending.')}</div>`}`;
+}
+
 /* ---------- sheets ---------- */
 const head = (title, back) => `<div class="grab" aria-hidden="true"></div><header class="sheet-top">${back ? `<button class="round" data-act="open" data-id="${back}" aria-label="Back">${ic('chevron-left')}</button>` : '<span></span>'}<h2>${esc(title)}</h2><button class="round" data-act="close" aria-label="Close">${ic('x')}</button></header>`;
 const field = (label, input, hint = '') => `<label class="field"><span>${label}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
 const inp = (name, val = '', attrs = '') => `<input name="${name}" value="${esc(val)}" ${attrs}>`;
 const amt = (name, cents, attrs = '') => inp(name, cents ? (cents / 100).toFixed(2) : '', `inputmode="decimal" placeholder="0,00" autocomplete="off" ${attrs}`);
-const catSelect = v => `<select name="cat">${CATS.map(k => `<option value="${k.id}" ${k.id === v ? 'selected' : ''}>${k.name}</option>`).join('')}</select>`;
+const catSelect = (v, list = CATS) => `<select name="cat">${list.map(k => `<option value="${k.id}" ${k.id === v ? 'selected' : ''}>${k.name}</option>`).join('')}</select>`;
+
+const over = (icon, label, control, on) => `<label class="pill over ${on ? 'on' : ''}">${ic(icon)}${esc(label)}${control}</label>`;
+const datePill = a => over('calendar-days', dayName(a.date), `<input type="date" data-add="date" value="${a.date}" aria-label="Date">`);
+const keypad = dec => `<div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', dec, '0', '⌫'].map(k => `<button data-act="key" data-id="${k}" aria-label="${k === '⌫' ? 'Delete' : k === dec ? 'Decimal point' : k}">${k === '⌫' ? ic('delete') : k}</button>`).join('')}</div>`;
+const catGrid = (list, a) => `<div class="cats" role="group" aria-label="${a.id ? 'Category' : 'Tap a category to save'}">${list.map(k => `<button class="${a.cat === k.id ? 'on' : ''}" aria-pressed="${a.cat === k.id}" data-act="cat" data-id="${k.id}" title="${k.name}">${ic(k.icon)}<span>${k.short || k.name}</span></button>`).join('')}</div>`;
+// Everyday amounts use a decimal point, as in Singapore.
+const amtD = (name, cents, attrs = '') => amt(name, cents, attrs).replace('0,00', '0.00');
+const SCOPES = {
+  history: { title: 'Clear exchange history', ask: 'Clear your exchange history?', yes: 'Yes, clear it', what: () => `This deletes ${plural(state.tx.length, 'expense')}, plus your trips, cash, Pfand and shared costs. Your Everyday tab isn’t affected.` },
+  daily: { title: 'Clear everyday history', ask: 'Clear your everyday history?', yes: 'Yes, clear it', what: () => `This deletes ${plural(state.daily.tx.length, 'everyday entry')}, including income, and your starting savings. Your exchange isn’t affected.` },
+  all: { title: 'Erase everything', ask: 'Erase all your data?', yes: 'Yes, erase everything', what: () => `This deletes ${plural(state.tx.length, 'exchange expense')}, ${plural(state.daily.tx.length, 'everyday entry')}, and all your settings, bills and favourites.` },
+};
 
 const SHEETS = {
+  dadd() {
+    const a = ui.add, cents = c.parseAmount(a.str) || 0;
+    return `${head(a.id ? 'Edit everyday entry' : 'New everyday entry')}
+    <div class="seg" role="group" aria-label="Type">${[[false, 'Expense'], [true, 'Income']].map(([v, n]) => `<button data-act="add-type" data-id="${v ? 'in' : 'out'}" aria-pressed="${a.income === v}">${n}</button>`).join('')}</div>
+    <div class="amount"><span class="cur">${esc(a.cur)}</span><output class="num ${cents ? '' : 'dim'}" id="amt" aria-live="polite">${esc(a.str || '0')}</output><small class="num" id="conv">≈ ${eur(c.toEur(cents, a.cur, state.settings.rates))}</small></div>
+    <input class="notein" data-add="note" aria-label="Note" placeholder="Note, e.g. ${a.income ? 'December pay' : 'Chicken rice'}" value="${esc(a.note)}" autocomplete="off" enterkeyhint="done">
+    <div class="opts">${datePill(a)}</div>
+    ${keypad('.')}${catGrid(a.income ? ICATS : DCATS, a)}
+    ${a.cat ? '<button class="primary" data-act="save-tx">Save</button>' : `<p class="dim center">Tap a category${a.id ? '' : ' to save'}</p>`}
+    ${a.id ? `<div class="two">${a.income ? '' : `<button class="secondary" data-act="make-fav">${ic('star')}Add to favourites</button>`}<button class="secondary danger" data-act="del-tx">${ic('trash-2')}Delete</button></div>` : ''}`;
+  },
+  commute() {
+    const k = state.daily.commute;
+    return `${head('MRT & bus auto-log')}<p class="lead">Adds your usual fares on the days you travel, even if you don’t open the app for a while. Zahlen can’t see your bank or SimplyGo, so correct or delete an entry when your day was different.</p>
+    <form data-form="commute" class="card pad">${field('Usual fare for one trip', amtD('fare', k.fare, 'required'))}${field('Trips a day', inp('trips', k.trips, 'type="number" inputmode="numeric" min="1" max="20" required'))}
+    <fieldset><legend>Travel days</legend><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" name="d${d}" ${k.days.includes(d) ? 'checked' : ''}>${DAYS[d]}</label>`).join('')}</div></fieldset>
+    <button class="primary">${k.on ? 'Save changes' : 'Turn on'}</button></form>${k.on ? '<button class="secondary" data-act="commute-off">Turn off</button>' : ''}<p class="dim note">It pauses by itself during your exchange dates.</p>`;
+  },
+  dsettings() {
+    const d = state.daily;
+    return `${head('Everyday settings')}<form data-form="dsettings" class="card pad">${field('Savings you already have for the trip', amtD('opening', d.opening), 'Optional. Added to what you save from here.')}${field('Monthly spending limit', amtD('budget', d.budget), 'Optional. Shows how much of it you’ve used.')}<button class="primary">Save</button></form>
+    <div class="card">${row('star', 'Favourites', plural(d.favs.length, 'shortcut'), undefined, 'dfavs')}${row('file-text', 'Export to spreadsheet', 'Everyday income and expenses', undefined, 'dcsv')}${row('settings', 'App settings', 'Colours, backup, reset', undefined, 'open', 'settings')}</div>`;
+  },
   add() {
     const a = ui.add, s = state.settings, cents = c.parseAmount(a.str) || 0, e = c.toEur(cents, a.cur, s.rates), budget = a.budget ?? c.defaultInBudget(a.cat || 'other', a.date, s);
     const conv = a.cur === 'EUR' ? home(e) : `≈ ${eur(e)}`, trip = state.trips.find(t => t.id === a.trip);
-    const over = (icon, label, control, on) => `<label class="pill over ${on ? 'on' : ''}">${ic(icon)}${esc(label)}${control}</label>`;
     return `${head(a.id ? 'Edit expense' : 'New expense')}
     <div class="amount"><label class="cur">${a.cur}<select data-add="cur" aria-label="Currency">${TRAVEL_CURS.map(k => `<option ${k === a.cur ? 'selected' : ''}>${k}</option>`).join('')}</select></label><output class="num ${cents ? '' : 'dim'}" id="amt" aria-live="polite">${esc(a.str || '0')}</output><small class="num" id="conv">${conv}</small></div>
     <input class="notein" data-add="note" aria-label="Note" placeholder="Note, e.g. Rewe" value="${esc(a.note)}" autocomplete="off" enterkeyhint="done">
-    <div class="opts">${over('calendar-days', dayName(a.date), `<input type="date" data-add="date" value="${a.date}" aria-label="Date">`)}
+    <div class="opts">${datePill(a)}
       <button class="pill" data-act="add-method">${ic(a.method === 'cash' ? 'banknote' : 'credit-card')}${a.method === 'cash' ? 'Cash' : 'Card'}</button>
       <button class="pill ${budget ? 'on' : ''}" data-act="add-budget" aria-pressed="${budget}">${ic(budget ? 'check' : 'minus')}${budget ? 'In budget' : 'Outside budget'}</button>
       <button class="pill ${a.split ? 'on' : ''}" data-act="add-split" aria-pressed="${!!a.split}">${ic('users')}Split</button>
       ${state.trips.length ? over('luggage', trip ? trip.name : 'Trip', `<select data-add="trip" aria-label="Trip"><option value="">No trip</option>${state.trips.map(t => `<option value="${t.id}" ${t.id === a.trip ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`, trip) : ''}</div>
     ${a.split ? `<div class="splitbox"><div class="wrap">${state.people.map(p => `<button class="pill ${a.split.with.includes(p) ? 'on' : ''}" aria-pressed="${a.split.with.includes(p)}" data-act="split-who" data-id="${esc(p)}">${esc(p)}</button>`).join('')}<button class="pill dim" data-act="split-new">${ic('plus')}Person</button></div>
       ${a.split.with.length ? `<label class="split">Paid by<select data-add="paidBy"><option value="me">Me</option>${a.split.with.map(p => `<option ${p === a.split.paidBy ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label><p class="dim">Your share: <b class="num" id="share">${eur(c.splitShare(e, a.split.with.length).mine)}</b></p>` : '<p class="dim">Choose who shared this with you.</p>'}</div>` : ''}
-    <div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', '⌫'].map(k => `<button data-act="key" data-id="${k}" aria-label="${k === '⌫' ? 'Delete' : k === ',' ? 'Decimal comma' : k}">${k === '⌫' ? ic('delete') : k}</button>`).join('')}</div>
-    <div class="cats" role="group" aria-label="${a.id ? 'Category' : 'Tap a category to save'}">${CATS.map(k => `<button class="${a.cat === k.id ? 'on' : ''}" aria-pressed="${a.cat === k.id}" data-act="cat" data-id="${k.id}" title="${k.name}">${ic(k.icon)}<span>${k.short || k.name}</span></button>`).join('')}</div>
+    ${keypad(',')}${catGrid(CATS, a)}
     ${a.id || a.cat ? '<button class="primary" data-act="save-tx">Save expense</button>' : '<p class="dim center">Tap a category to save</p>'}
     ${a.id ? `<div class="two"><button class="secondary" data-act="make-fav">${ic('star')}Add to favourites</button><button class="secondary danger" data-act="del-tx">${ic('trash-2')}Delete</button></div>` : ''}`;
   },
@@ -245,8 +314,9 @@ const SHEETS = {
     return `${head('Settle up', 'people')}<p class="lead center">${b > 0 ? `${esc(p)} pays you` : `You pay ${esc(p)}`}</p><p class="stat num center">${eur(Math.abs(b))}</p><button class="primary" data-act="settled" data-id="card">Paid by transfer</button><button class="secondary" data-act="settled" data-id="cash">Paid in cash</button>`;
   },
   favs() {
-    return `${head('Favourites')}<p class="lead">One tap logs these for today.</p><div class="card">${state.favs.map(f => `<div class="row static"><span class="chip-ic">${ic(catById(f.cat).icon)}</span><span class="grow"><b>${esc(f.note)}</b><small>${eur(f.amount)} · ${f.method === 'cash' ? 'Cash' : 'Card'}</small></span><button class="round" data-act="del-fav" data-id="${f.id}" aria-label="Remove ${esc(f.note)}">${ic('x')}</button></div>`).join('')}</div>
-    <form data-form="fav" class="card pad"><b>New favourite</b>${field('Name', inp('note', '', 'required maxlength="24"'))}${field('Amount', amt('amount', 0, 'required'))}${field('Category', catSelect('mensa'))}${field('Paid with', '<select name="method"><option value="card">Card</option><option value="cash">Cash</option></select>')}<button class="primary">Add favourite</button></form>`;
+    const daily = ui.arg === 'daily', list = daily ? state.daily.favs : state.favs, fmt = daily ? day$ : eur;
+    return `${head('Favourites')}<p class="lead">One tap logs these for today.</p>${list.length ? `<div class="card">${list.map(f => `<div class="row static"><span class="chip-ic">${ic(catById(f.cat).icon)}</span><span class="grow"><b>${esc(f.note)}</b><small>${fmt(f.amount)}${daily ? '' : f.method === 'cash' ? ' · Cash' : ' · Card'}</small></span><button class="round" data-act="del-fav" data-id="${f.id}" aria-label="Remove ${esc(f.note)}">${ic('x')}</button></div>`).join('')}</div>` : ''}
+    <form data-form="fav" class="card pad"><b>New favourite</b>${field('Name', inp('note', '', 'required maxlength="24"'))}${field('Amount', daily ? amtD('amount', 0, 'required') : amt('amount', 0, 'required'))}${field('Category', daily ? catSelect('d-food', DCATS) : catSelect('mensa'))}${daily ? '' : field('Paid with', '<select name="method"><option value="card">Card</option><option value="cash">Cash</option></select>')}<button class="primary">Add favourite</button></form>`;
   },
   settings() {
     const s = state.settings;
@@ -254,19 +324,19 @@ const SHEETS = {
     <div class="seg" role="group" aria-label="Light or dark">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([id, n]) => `<button data-act="mode" data-id="${id}" aria-pressed="${s.mode === id}">${n}</button>`).join('')}</div></div>
     <form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
     <div class="field"><label for="rate"><span>${s.home} for €1</span></label><div class="inline"><input id="rate" name="rate" value="${s.rates[s.home]}" inputmode="decimal" aria-describedby="ratenote"><button type="button" class="pill" data-act="rate-now">Update now</button></div><small id="ratenote">${rateNote()}</small></div><button class="primary">Save settings</button></form>
-    <h3>Your data</h3><div class="card">${row('download', 'Back up', s.lastBackup ? `Last saved ${dayName(s.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}${row('upload', 'Restore a backup', 'Replaces what’s on this phone', undefined, 'restore')}${row('file-text', 'Export to spreadsheet', 'CSV for Excel or Numbers', undefined, 'csv')}</div>
+    <h3>Your data</h3><div class="card">${row('download', 'Back up', s.lastBackup ? `Last saved ${dayName(s.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}${row('upload', 'Restore a backup', 'Replaces what’s on this phone', undefined, 'restore')}${row('file-text', 'Export exchange expenses', 'CSV for Excel or Numbers', undefined, 'csv')}${row('file-text', 'Export everyday entries', 'CSV for Excel or Numbers', undefined, 'dcsv')}</div>
     <button class="secondary danger" data-act="open" data-id="reset">${ic('trash-2')}Reset</button><p class="dim note">Zahlen ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates.</p>`;
   },
   reset() {
     return `${head('Reset', 'settings')}<p class="lead">Your data exists only on this device. Save a backup first if you might want it again.</p>
     <div class="card">${row('download', 'Back up first', state.settings.lastBackup ? `Last saved ${dayName(state.settings.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}</div>
-    <h3>Choose what to reset</h3><div class="card">${row('receipt-text', 'Clear history', 'Deletes expenses, trips, cash, Pfand and shared costs. Keeps your settings, bills and favourites.', undefined, 'reset-ask', 'history')}${row('trash-2', 'Erase everything', 'Deletes your settings, bills and favourites too, then starts from the welcome screen.', undefined, 'reset-ask', 'all')}</div>`;
+    <h3>Choose what to reset</h3><div class="card">${row('receipt-text', 'Clear exchange history', 'Deletes expenses, trips, cash, Pfand and shared costs. Keeps your settings, bills and favourites.', undefined, 'reset-ask', 'history')}${row('wallet', 'Clear everyday history', 'Deletes everyday expenses, income and starting savings. Keeps your auto-log and favourites.', undefined, 'reset-ask', 'daily')}${row('trash-2', 'Erase everything', 'Deletes your settings, bills and favourites too, then starts from the welcome screen.', undefined, 'reset-ask', 'all')}</div>`;
   },
   // The two steps swap button positions, so tapping twice by accident lands on the safe choice.
   confirm() {
-    const { scope, step } = ui.arg, n = state.tx.length, all = scope === 'all';
-    const go = `<button class="secondary danger" data-act="reset-go">${step === 1 ? 'Continue' : all ? 'Yes, erase everything' : 'Yes, clear history'}</button>`, keep = `<button class="${step === 1 ? 'secondary' : 'primary'}" data-act="close">Keep my data</button>`;
-    return `${head(all ? 'Erase everything' : 'Clear history', 'reset')}<div class="card">${empty('circle-alert', step === 1 ? (all ? 'Erase all your data?' : 'Clear your history?') : 'Are you sure?', step === 1 ? `This deletes ${plural(n, 'expense')}${all ? ' and all your settings, bills and favourites' : ', plus your trips, cash, Pfand and shared costs'}.` : 'This is the last step. Without a backup, there’s no way to get this data back.')}<p class="dim center note steps">Step ${step} of 2</p></div>${step === 1 ? go + keep : keep + go}`;
+    const { scope, step } = ui.arg, x = SCOPES[scope];
+    const go = `<button class="secondary danger" data-act="reset-go">${step === 1 ? 'Continue' : x.yes}</button>`, keep = `<button class="${step === 1 ? 'secondary' : 'primary'}" data-act="close">Keep my data</button>`;
+    return `${head(x.title, 'reset')}<div class="card">${empty('circle-alert', step === 1 ? x.ask : 'Are you sure?', step === 1 ? x.what() : 'This is the last step. Without a backup, there’s no way to get this data back.')}<p class="dim center note steps">Step ${step} of 2</p></div>${step === 1 ? go + keep : keep + go}`;
   },
   welcome() {
     return `<div class="welcome"><img src="icons/icon-192.png" alt="" width="76" height="76"><h2>Welcome to Zahlen</h2><p>Your money in Germany, sorted. Everything here can be changed later.</p></div><form data-form="welcome" class="card pad">${setupFields()}${field('Monthly rent', amt('rent', 0), 'Optional. Tracked outside your budget.')}<fieldset><legend>Add my usual bills</legend>${['health', 'ticket'].map(k => BILL_PRESETS.find(p => p.key === k)).map(p => `<label class="tick"><input type="checkbox" name="bill-${p.key}" checked><span class="grow">${p.name}</span><b class="num">${eur(p.amount)}</b></label>`).join('')}<small>These come out of your budget. You can edit them under Germany, Bills.</small></fieldset><button class="primary">Get started</button></form>`;
@@ -278,11 +348,12 @@ function setupFields() {
 }
 
 /* ---------- render ---------- */
-const VIEWS = { today: viewToday, activity: viewActivity, insights: viewInsights, germany: viewGermany };
+const VIEWS = { today: viewToday, activity: viewActivity, insights: viewInsights, germany: viewGermany, daily: viewDaily };
 function render() {
   ui.stale = false;
   main.innerHTML = VIEWS[ui.tab]();
   document.querySelectorAll('nav [data-tab]').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('#new').setAttribute('aria-label', ui.tab === 'daily' ? 'Add everyday entry' : 'Add expense');
   const el = $('#safe');
   if (el) { const v = +el.dataset.v; if (ui.lastSafe !== null && ui.lastSafe !== v) tween(el, ui.lastSafe, v); ui.lastSafe = v; }
   if (ui.sheet) drawSheet();
@@ -324,7 +395,26 @@ function addTx(t, msg) {
   toast(msg || `${eur(c.mine(x))} saved to ${catById(x.cat).name}`, () => { state.tx = state.tx.filter(y => y.id !== x.id); commit(); });
   return x;
 }
+function startDaily(o = {}) {
+  ui.add = { daily: true, cur: state.daily.cur, str: '', cat: '', note: '', income: false, date: today(), ...o };
+  openSheet('dadd');
+}
+function addDaily(t) {
+  const x = { id: uid(), at: Date.now(), note: '', ...t }, d = state.daily;
+  d.tx.push(x); commit();
+  toast(c.isIncome(x) ? `${day$(x.amount)} income added` : `${day$(x.amount)} saved to ${catById(x.cat).name}`, () => { state.daily.tx = state.daily.tx.filter(y => y.id !== x.id); commit(); });
+}
+function saveDaily() {
+  const a = ui.add, amount = c.parseAmount(a.str), old = state.daily.tx.find(t => t.id === a.id);
+  if (!amount) return toast('Enter an amount first');
+  const t = { date: a.date, amount, cat: a.cat, note: a.note.trim() };
+  sheet.close();
+  if (!old) return addDaily(t);
+  Object.assign(old, t, { auto: false }); commit(); toast('Entry updated');
+}
+const syncCommute = () => { const before = state.daily.commute.last, n = c.runCommute(state, today()); if (before !== state.daily.commute.last) save(); return n; };
 function saveAdd() {
+  if (ui.add.daily) return saveDaily();
   const a = ui.add, cents = c.parseAmount(a.str), old = state.tx.find(t => t.id === a.id), s = state.settings;
   if (!cents) return toast('Enter an amount first');
   if (a.split && !a.split.with.length) return toast('Choose who shared this, or turn off Split');
@@ -344,8 +434,8 @@ function editTx(id) {
 function pressKey(k) {
   const a = ui.add; let s = a.str;
   if (k === '⌫') s = s.slice(0, -1);
-  else if (k === ',') { if (!s.includes(',')) s = (s || '0') + ','; }
-  else if (/,\d\d$/.test(s) || (!s.includes(',') && s.length >= 6)) return;
+  else if (/[.,]/.test(k)) { if (!/[.,]/.test(s)) s = (s || '0') + (a.daily ? '.' : ','); }
+  else if (/[.,]\d\d$/.test(s) || (!/[.,]/.test(s) && s.length >= 6)) return;
   else s = s === '0' ? k : s + k;
   a.str = s;
   const cents = c.parseAmount(s) || 0, e = c.toEur(cents, a.cur, state.settings.rates);
@@ -367,14 +457,22 @@ $('#file').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const next = c.normaliseState(JSON.parse(await f.text()));
-    if (!confirm(`Replace everything on this phone with this backup? It has ${plural(next.tx.length, 'expense')}.`)) return;
-    state = next; setTheme(); commit(); toast('Backup restored');
+    if (!confirm(`Replace everything on this phone with this backup? It has ${plural(next.tx.length, 'exchange expense')} and ${plural(next.daily.tx.length, 'everyday entry')}.`)) return;
+    state = next; syncCommute(); setTheme(); commit(); toast('Backup restored');
   } catch (err) { toast(err instanceof SyntaxError ? 'This file is not a Zahlen backup.' : err.message); }
 });
 
 /* ---------- actions ---------- */
 const ACT = {
-  open: id => openSheet(id), close: closeSheet, new: () => startAdd(), edit: editTx,
+  open: id => openSheet(id), close: closeSheet, new: () => ui.tab === 'daily' ? startDaily() : startAdd(), edit: editTx,
+  'edit-daily': id => { const t = state.daily.tx.find(x => x.id === id); if (t) startDaily({ id, str: (t.amount / 100).toFixed(2), cat: t.cat, note: t.note, date: t.date, income: c.isIncome(t) }); },
+  'add-income': () => startDaily({ income: true }),
+  'add-type': id => { const income = id === 'in'; if (income !== ui.add.income) Object.assign(ui.add, { income, cat: '' }); drawSheet(); },
+  'go-daily': () => showTab('daily'),
+  dfav: id => { const f = state.daily.favs.find(x => x.id === id); addDaily({ date: today(), amount: f.amount, cat: f.cat, note: f.note }); },
+  dfavs: () => openSheet('favs', 'daily'),
+  dcsv: () => shareFile(`zahlen-everyday-${today()}.csv`, '\ufeff' + c.dailyCsv(state), 'text/csv'),
+  'commute-off': () => { state.daily.commute.on = false; sheet.close(); commit(); toast('Auto-log is off. Past entries are kept.'); },
   undo: () => { hideToast(); undoFn?.(); undoFn = null; },
   month: n => { ui.month = c.shiftMonth(ui.month, +n); render(); },
   'pick-month': m => { ui.month = m; render(); },
@@ -390,9 +488,15 @@ const ACT = {
   'add-split': () => { ui.add.split = ui.add.split ? null : { with: [], paidBy: 'me' }; drawSheet(); },
   'split-who': p => { const w = ui.add.split.with, i = w.indexOf(p); i < 0 ? w.push(p) : w.splice(i, 1); drawSheet(); },
   'split-new': () => { const n = prompt('Who are you splitting with?')?.trim().slice(0, 24); if (n) { addPerson(n); if (!ui.add.split.with.includes(n)) ui.add.split.with.push(n); drawSheet(); } },
-  'del-tx': () => { const t = state.tx.find(x => x.id === ui.add.id); sheet.close(); state.tx = state.tx.filter(x => x !== t); commit(); toast('Expense deleted', () => { state.tx.push(t); commit(); }); },
-  'make-fav': () => { const t = state.tx.find(x => x.id === ui.add.id); if (t.amount <= 0) return; state.favs.push({ id: uid(), note: t.note || catById(t.cat).name, amount: c.mine(t), cat: t.cat, method: t.method }); commit(); toast('Added to favourites'); },
-  'del-fav': id => { state.favs = state.favs.filter(f => f.id !== id); commit(); },
+  'del-tx': () => {
+    if (ui.add.daily) { const t = state.daily.tx.find(x => x.id === ui.add.id); sheet.close(); state.daily.tx = state.daily.tx.filter(x => x !== t); commit(); return toast('Entry deleted', () => { state.daily.tx.push(t); commit(); }); }
+    const t = state.tx.find(x => x.id === ui.add.id); sheet.close(); state.tx = state.tx.filter(x => x !== t); commit(); toast('Expense deleted', () => { state.tx.push(t); commit(); });
+  },
+  'make-fav': () => {
+    if (ui.add.daily) { const t = state.daily.tx.find(x => x.id === ui.add.id); state.daily.favs.push({ id: uid(), note: t.note || catById(t.cat).name, amount: t.amount, cat: t.cat }); commit(); return toast('Added to favourites'); }
+    const t = state.tx.find(x => x.id === ui.add.id); if (t.amount <= 0) return; state.favs.push({ id: uid(), note: t.note || catById(t.cat).name, amount: c.mine(t), cat: t.cat, method: t.method }); commit(); toast('Added to favourites');
+  },
+  'del-fav': id => { const b = ui.arg === 'daily' ? state.daily : state; b.favs = b.favs.filter(f => f.id !== id); commit(); },
   pfand: (id, el) => { state.pfand[id] = Math.max(0, state.pfand[id] + +el.dataset.n); commit(); sheet.querySelector(`[data-id="${id}"][data-n="${el.dataset.n}"]`)?.focus(); },
   'pfand-back': how => {
     const old = { ...state.pfand }, total = PFAND.reduce((n, p) => n + p.value * old[p.id], 0);
@@ -423,7 +527,7 @@ const ACT = {
     const { scope, step } = ui.arg;
     if (step === 1) return openSheet('confirm', { scope, step: 2 });
     if (scope === 'all') { state = c.freshState(); localStorage.removeItem(`${KEY}.damaged`); localStorage.removeItem(OLD_KEY); if (save()) location.reload(); return; }
-    state = c.clearHistory(state, today()); Object.assign(ui, { month: c.monthOf(today()), q: '', cat: '', lastSafe: null });
+    state = scope === 'daily' ? c.clearDaily(state, today()) : c.clearHistory(state, today()); Object.assign(ui, { month: c.monthOf(today()), q: '', cat: '', lastSafe: null });
     sheet.close(); commit(); toast('History cleared. You’re starting fresh.');
   },
   'rate-now': async (_, el) => {
@@ -447,6 +551,21 @@ function applySetup(d) {
   rebudget(); return true;
 }
 const FORM = {
+  dquick: (d, form) => {
+    if (!d.q.trim()) return startDaily();
+    const p = c.parseDaily(d.q, today(), state), income = !!p.cat?.startsWith('i-'); form.reset(); document.activeElement?.blur();
+    if (!p.amount || !p.cat) return startDaily({ str: p.amount ? (p.amount / 100).toFixed(2) : '', note: p.note, date: p.date, income });
+    addDaily({ date: p.date, amount: p.amount, cat: p.cat, note: p.note });
+  },
+  commute: d => {
+    const k = state.daily.commute, fare = amountOf(d, 'fare'), days = [0, 1, 2, 3, 4, 5, 6].filter(n => d[`d${n}`]);
+    if (!fare) return toast('Enter your usual fare');
+    if (!days.length) return toast('Choose at least one day');
+    if (!k.on) k.last = c.addDays(today(), -1);
+    Object.assign(k, { on: true, fare, days, trips: Math.min(20, Math.max(1, Math.round(+d.trips) || 1)) });
+    const n = syncCommute(); sheet.close(); commit(); toast(n ? 'Auto-log is on. Today’s fare is added.' : 'Auto-log is on');
+  },
+  dsettings: d => { Object.assign(state.daily, { opening: amountOf(d, 'opening'), budget: amountOf(d, 'budget') }); sheet.close(); commit(); toast('Settings saved'); },
   quick: (d, form) => {
     if (!d.q.trim()) return startAdd();
     const p = c.parseQuick(d.q, today(), state.tx); form.reset(); document.activeElement?.blur();
@@ -475,7 +594,7 @@ const FORM = {
     if (fee) addTx({ date: today(), amount: fee, cat: 'admin', note: 'ATM fee', method: 'card' }, `${eur(amount)} added, ${eur(fee)} fee logged`); else { commit(); toast(`${eur(amount)} added to your wallet`); }
   },
   count: d => { const n = c.parseAmount(d.amount); if (n === null) return toast('Enter an amount'); state.cash.push({ id: uid(), date: today(), amount: n - c.wallet(state), adjust: true }); commit(); toast('Balance updated'); },
-  fav: d => { const amount = amountOf(d, 'amount'); if (!amount) return toast('Enter an amount'); state.favs.push({ id: uid(), note: d.note.trim(), amount, cat: d.cat, method: d.method }); commit(); },
+  fav: d => { const amount = amountOf(d, 'amount'); if (!amount) return toast('Enter an amount'); (ui.arg === 'daily' ? state.daily : state).favs.push({ id: uid(), note: d.note.trim(), amount, cat: d.cat, method: d.method }); commit(); },
   settings: (d, form) => {
     const edited = form.rate.value !== form.rate.defaultValue;
     if (!applySetup(d)) return;
@@ -492,9 +611,14 @@ const FORM = {
   },
 };
 
+function showTab(tab) {
+  Object.assign(ui, { tab, q: '', cat: '', month: c.monthOf(today()) });
+  if (/^(today|daily)$/.test(tab)) { state.settings.tab = tab; save(); } // reopen where they left off
+  render(); scrollTo(0, 0);
+}
 document.addEventListener('click', e => {
   const tab = e.target.closest('[data-tab]');
-  if (tab) { ui.tab = tab.dataset.tab; if (ui.tab !== 'activity') ui.cat = ''; ui.q = ''; ui.month = c.monthOf(today()); render(); scrollTo(0, 0); return; }
+  if (tab) return showTab(tab.dataset.tab);
   if (e.target === sheet) { const r = sheet.getBoundingClientRect(); if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) return closeSheet(); }
   const el = e.target.closest('[data-act]');
   if (el && !el.disabled) ACT[el.dataset.act]?.(el.dataset.id, el);
@@ -516,9 +640,9 @@ document.addEventListener('change', e => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (ui.sheet !== 'add' || /INPUT|SELECT/.test(e.target.tagName)) return;
-  const k = e.key === 'Backspace' ? '⌫' : e.key === '.' ? ',' : e.key;
-  if (/^[\d,⌫]$/.test(k)) { e.preventDefault(); pressKey(k); }
+  if (!/^d?add$/.test(ui.sheet) || /INPUT|SELECT/.test(e.target.tagName)) return;
+  const k = e.key === 'Backspace' ? '⌫' : e.key;
+  if (/^[\d.,⌫]$/.test(k)) { e.preventDefault(); pressKey(k); }
 });
 
 /* swipe a sheet down to close it */
@@ -569,7 +693,8 @@ addEventListener('online', () => fetchRates());
 let shownDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (shownDay !== today()) { shownDay = today(); ui.month = c.monthOf(shownDay); ui.lastSafe = null; render(); }
+  const added = syncCommute();
+  if (added || shownDay !== today()) { shownDay = today(); ui.month = c.monthOf(shownDay); ui.lastSafe = null; render(); }
   fetchRates();
 });
 addEventListener('storage', e => { if (e.key === KEY) { state = load(); setTheme(); render(); } });
@@ -578,6 +703,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
 const iphone = /iPhone|iPad/.test(navigator.userAgent);
 $('#new').innerHTML = ic('plus');
 document.querySelectorAll('nav [data-icon]').forEach(b => b.insertAdjacentHTML('afterbegin', ic(b.dataset.icon)));
+syncCommute();
 setTheme();
 render();
 if (iphone && !installed && !state.settings.ready) $('#install').hidden = false;

@@ -1,5 +1,5 @@
 // Pure logic: no DOM, no storage. All money is integer euro cents; all dates are 'YYYY-MM-DD'.
-import { KEYWORDS, DEFAULT_RATES, TRAVEL_CURS, catById } from './data.js';
+import { KEYWORDS, DAILY_KEYWORDS, DEFAULT_RATES, TRAVEL_CURS, catById } from './data.js';
 
 export const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
@@ -17,9 +17,15 @@ export function addMonths(s, n) {
 export function freshState() {
   return {
     v: 1,
-    settings: { budget: 99200, months: 5, start: '', region: 'BY', city: 'Munich', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '', since: '', theme: 'green', mode: 'auto' },
+    settings: { budget: 99200, months: 5, start: '', region: 'BY', city: 'Munich', home: 'SGD', rates: { ...DEFAULT_RATES }, rateDate: '2026-12-29', manualRate: false, ready: false, lastBackup: '', since: '', theme: 'green', mode: 'auto', tab: 'today' },
     tx: [], bills: [], trips: [], people: [], settlements: [], cash: [], checklist: {},
     pfand: { single: 0, reuse: 0, beer: 0 },
+    // Everyday tab. Amounts are cents of daily.cur, never euros.
+    daily: {
+      cur: 'SGD', budget: 0, opening: 0, tx: [],
+      commute: { on: false, fare: 0, trips: 2, days: [1, 2, 3, 4, 5], last: '' },
+      favs: [{ id: 'd1', note: 'Kopi', amount: 150, cat: 'd-drinks' }, { id: 'd2', note: 'Lunch', amount: 500, cat: 'd-food' }],
+    },
     favs: [
       { id: 'f1', note: 'Mensa', amount: 350, cat: 'mensa', method: 'card' },
       { id: 'f2', note: 'Coffee', amount: 300, cat: 'bakery', method: 'card' },
@@ -37,7 +43,9 @@ export function normaliseState(raw) {
   s.settings = { ...f.settings, ...raw.settings, rates: { ...f.settings.rates, ...raw.settings.rates } };
   s.pfand = { ...f.pfand, ...raw.pfand };
   for (const k of ['bills', 'trips', 'people', 'settlements', 'cash', 'favs']) if (!Array.isArray(s[k])) s[k] = [];
-  if (!s.tx.every(t => t && Number.isFinite(t.amount) && /^\d{4}-\d\d-\d\d$/.test(t.date))) throw new Error('This backup contains damaged entries.');
+  s.daily = { ...f.daily, ...raw.daily, commute: { ...f.daily.commute, ...raw.daily?.commute } };
+  for (const k of ['tx', 'favs']) if (!Array.isArray(s.daily[k])) s.daily[k] = [];
+  if (![...s.tx, ...s.daily.tx].every(t => t && Number.isFinite(t.amount) && /^\d{4}-\d\d-\d\d$/.test(t.date))) throw new Error('This backup contains damaged entries.');
   return s;
 }
 
@@ -46,6 +54,8 @@ export function clearHistory(state, today) {
   const bills = state.bills.filter(b => b.every !== 'once' || !billPaid(state, b, b.date)).map(b => b.every === 'once' ? b : { ...b, from: today });
   return { ...state, bills, tx: [], trips: [], cash: [], settlements: [], pfand: { single: 0, reuse: 0, beer: 0 }, settings: { ...state.settings, since: today } };
 }
+
+export const clearDaily = (state, today) => ({ ...state, daily: { ...state.daily, tx: [], opening: 0, commute: { ...state.daily.commute, last: today } } });
 
 /* ---------- parsing ---------- */
 export const norm = s => s.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
@@ -63,42 +73,43 @@ export function parseAmount(str) {
   return Number.isFinite(cents) ? cents : null;
 }
 
-export function guessCat(note, tx = []) {
+export function guessCat(note, tx = [], words = KEYWORDS) {
   const n = norm(note);
   if (!n) return null;
   // What this person chose last time wins over the built-in list.
   for (let i = tx.length - 1; i >= 0; i--) if (tx[i].note && norm(tx[i].note) === n) return tx[i].cat;
-  const words = n.split(/[\s,.;:/()]+/);
-  for (const w of words) for (const [cat, list] of Object.entries(KEYWORDS))
+  const parts = n.split(/[\s,.;:/()]+/);
+  for (const w of parts) for (const [cat, list] of Object.entries(words))
     if (list.split(' ').some(k => k.endsWith('*') ? w.startsWith(k.slice(0, -1)) : w === k)) return cat;
   return null;
 }
 
 // "rewe 23,40", "döner 7 bar", "20chf lunch gestern" -> a draft expense
-export function parseQuick(text, today, tx = []) {
+export function parseQuick(text, today, tx = [], { words: list = KEYWORDS, cur: base = 'EUR' } = {}) {
   const codes = TRAVEL_CURS.join('|');
-  const tokens = text.replace(/S\$/gi, ' SGD ').replace(/€/g, ' ').replace(/£/g, ' GBP ')
+  const isCur = t => TRAVEL_CURS.includes(t.toUpperCase());
+  const tokens = text.replace(/S\$/gi, ' SGD ').replace(/\$/g, base === 'SGD' ? ' ' : '$').replace(/€/g, ' EUR ').replace(/£/g, ' GBP ')
     .replace(new RegExp(`(\\d)(${codes})\\b`, 'gi'), '$1 $2').replace(new RegExp(`\\b(${codes})(\\d)`, 'gi'), '$1 $2')
     .split(/\s+/).filter(Boolean);
   const nums = tokens.map((t, i) => [t, i]).filter(([t]) => /^\d[\d.,]*$/.test(t));
   // Prefer a price-like number, so "tram 12 3,50" is €3.50 on tram 12.
   const pick = nums.filter(([t]) => /[.,]\d{1,2}$/.test(t)).pop() || nums[nums.length - 1];
   const at = pick ? pick[1] : -1;
-  let cur = 'EUR', method, date = today;
+  let cur = base, method, date = today;
   const words = tokens.filter((t, i) => {
     if (i === at) return false;
     const w = norm(t);
-    if (TRAVEL_CURS.includes(w.toUpperCase())) { cur = w.toUpperCase(); return false; }
-    if (/^euros?$/.test(w)) return false;
+    if (isCur(w)) { cur = w.toUpperCase(); return false; }
+    if (/^euros?$/.test(w)) { cur = 'EUR'; return false; }
     // "bar" is German for cash, but only after the amount. Before it, it's a place to drink.
-    if (w === 'cash' || w === 'bargeld' || (w === 'bar' && at >= 0 && i > at && tokens.length > 2)) { method = 'cash'; return false; }
+    if (w === 'cash' || w === 'bargeld' || (w === 'bar' && at >= 0 && i > at && tokens.filter(x => !isCur(x)).length > 2)) { method = 'cash'; return false; }
     if (w === 'card' || w === 'karte') { method = 'card'; return false; }
     if (w === 'yesterday' || w === 'gestern') { date = addDays(today, -1); return false; }
     if (w === 'today' || w === 'heute') return false;
     return true;
   });
   const note = words.join(' ');
-  return { amount: pick ? parseAmount(pick[0]) : null, cur, note: note && note[0].toUpperCase() + note.slice(1), cat: guessCat(note, tx), method, date };
+  return { amount: pick ? parseAmount(pick[0]) : null, cur, note: note && note[0].toUpperCase() + note.slice(1), cat: guessCat(note, tx, list), method, date };
 }
 
 // Rates are checked again after 4 hours, unless the person set their own. A clock moved backwards also counts as due.
@@ -223,6 +234,38 @@ export const byCategory = tx => {
   return Object.entries(m).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
 };
 
+/* ---------- everyday tab ---------- */
+export const isIncome = t => t.cat.startsWith('i-');
+export function parseDaily(text, today, state) {
+  const d = state.daily, p = parseQuick(text.replace(/\+/g, ' '), today, d.tx, { words: DAILY_KEYWORDS, cur: d.cur });
+  if (p.amount && p.cur !== d.cur) p.amount = Math.round(toEur(p.amount, p.cur, state.settings.rates) * state.settings.rates[d.cur]);
+  if (text.trim().startsWith('+') && !p.cat?.startsWith('i-')) p.cat = 'i-other';
+  return p;
+}
+export function dailyStats(state, ym) {
+  const tx = state.daily.tx.filter(t => monthOf(t.date) === ym), income = sum(tx.filter(isIncome)), spent = sum(tx) - income;
+  return { tx, income, spent, left: income - spent };
+}
+// What's left over for the exchange: starting savings plus all income, minus all everyday spending.
+export function tripSavings(state) {
+  const { tx, opening, cur } = state.daily, income = sum(tx.filter(isIncome)), spent = sum(tx) - income, total = opening + income - spent;
+  const eur = toEur(total, cur, state.settings.rates);
+  return { started: opening + income > 0, income, spent, opening, total, eur, perMonth: Math.round(eur / state.settings.months) };
+}
+// Adds the usual journeys for every chosen day since the last run. Skips the exchange itself. Returns how many were added.
+export function runCommute(state, today) {
+  const { commute: k, tx } = state.daily, s = state.settings;
+  if (!k.on || !k.fare || k.last >= today) return 0;
+  const earliest = addDays(today, -60); let n = 0;
+  for (let d = [addDays(k.last || addDays(today, -1), 1), earliest].sort()[1]; d <= today; d = addDays(d, 1)) {
+    const away = s.start && d >= s.start && d <= endDate(s), id = `commute-${d}`;
+    if (!k.days.includes(weekday(d)) || away || tx.some(t => t.id === id)) continue;
+    tx.push({ id, at: 0, date: d, amount: k.fare * k.trips, cat: 'd-transit', note: '', auto: true }); n++;
+  }
+  k.last = today;
+  return n;
+}
+
 // Positive: they owe me. Negative: I owe them.
 export function balances(state) {
   const b = Object.fromEntries(state.people.map(p => [p, 0]));
@@ -238,9 +281,14 @@ export function wallet(state) {
   return sum(state.cash, c => c.amount) - sum(state.tx.filter(paidByMe), t => t.amount) + sum(state.settlements.filter(s => s.method === 'cash'), s => s.amount);
 }
 
-export function toCsv(state) {
-  // A leading ' stops spreadsheets from running a note that looks like a formula.
+// A leading ' stops spreadsheets from running a note that looks like a formula.
+const csv = rows => {
   const q = v => { let s = String(v ?? ''); if (/^[=+@-]/.test(s) && !/^-?[\d.]+$/.test(s)) s = `'${s}`; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = [...state.tx].sort((a, b) => a.date < b.date ? -1 : 1).map(t => [t.date, t.note, catById(t.cat).name, (mine(t) / 100).toFixed(2), (t.amount / 100).toFixed(2), t.orig?.cur || 'EUR', ((t.orig?.amount ?? t.amount) / 100).toFixed(2), t.method, inBudget(t) ? 'yes' : 'no', state.trips.find(x => x.id === t.trip)?.name, t.split ? t.split.with.join('; ') : '']);
-  return [['Date', 'Note', 'Category', 'My share (EUR)', 'Total (EUR)', 'Currency paid', 'Amount paid', 'Method', 'In budget', 'Trip', 'Split with'], ...rows].map(r => r.map(q).join(',')).join('\r\n');
+  return rows.map(r => r.map(q).join(',')).join('\r\n');
+};
+const oldest = (a, b) => a.date < b.date ? -1 : 1;
+export const dailyCsv = state => csv([['Date', 'Type', 'Note', 'Category', `Amount (${state.daily.cur})`], ...[...state.daily.tx].sort(oldest).map(t => [t.date, isIncome(t) ? 'Income' : 'Expense', t.note, catById(t.cat).name, (t.amount / 100).toFixed(2)])]);
+export function toCsv(state) {
+  const rows = [...state.tx].sort(oldest).map(t => [t.date, t.note, catById(t.cat).name, (mine(t) / 100).toFixed(2), (t.amount / 100).toFixed(2), t.orig?.cur || 'EUR', ((t.orig?.amount ?? t.amount) / 100).toFixed(2), t.method, inBudget(t) ? 'yes' : 'no', state.trips.find(x => x.id === t.trip)?.name, t.split ? t.split.with.join('; ') : '']);
+  return csv([['Date', 'Note', 'Category', 'My share (EUR)', 'Total (EUR)', 'Currency paid', 'Amount paid', 'Method', 'In budget', 'Trip', 'Split with'], ...rows]);
 }

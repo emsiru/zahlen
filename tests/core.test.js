@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../js/core.js';
-import { BILL_PRESETS, CHECKLIST, CATS } from '../js/data.js';
+import { BILL_PRESETS, CHECKLIST, CATS, DCATS, ICATS, DAILY_KEYWORDS } from '../js/data.js';
 const eq = assert.deepEqual, T = '2027-04-15';
 const S = (o = {}) => { const s = c.freshState(); Object.assign(s.settings, { start: '2027-04-01', region: 'BE' }, o); return s; };
 const tx = (date, amount, o = {}) => ({ id: date + amount, date, amount, cat: 'groceries', note: '', method: 'card', ...o });
@@ -102,6 +102,44 @@ test('starts set up for Munich', () => {
   eq(c.guessCat('StuCafé'), 'mensa'); eq(c.guessCat('MVG'), 'transport');
 });
 test('preset and checklist data is complete', () => {
-  for (const list of [BILL_PRESETS, CHECKLIST]) for (const x of list) if (x.cat) assert.ok(CATS.some(k => k.id === x.cat), x.cat);
+  for (const list of [BILL_PRESETS, CHECKLIST, [...Object.keys(DAILY_KEYWORDS), ...c.freshState().daily.favs.map(f => f.cat)].map(id => ({ cat: id }))]) for (const x of list) if (x.cat) assert.ok([...CATS, ...DCATS, ...ICATS].some(k => k.id === x.cat), x.cat);
   eq(new Set(CHECKLIST.map(i => i.id)).size, CHECKLIST.length); eq(new Set(BILL_PRESETS.map(i => i.key)).size, BILL_PRESETS.length);
+});
+/* everyday tab */
+const D = (o = {}) => { const s = S({ start: '', ...o }); return s; };
+const dx = (date, amount, cat) => ({ id: date + cat, date, amount, cat, note: '' });
+test('everyday quick entry: S$, income, foreign money', () => {
+  const s = D(), q = t => { const r = c.parseDaily(t, T, s); return [r.amount, r.note, r.cat]; };
+  eq(q('lunch 5.50'), [550, 'Lunch', 'd-food']); eq(q('$4 kopi'), [400, 'Kopi', 'd-drinks']); eq(q('S$12 grab'), [1200, 'Grab', 'd-ride']);
+  eq(q('salary 2,500'), [250000, 'Salary', 'i-salary']); eq(q('+80 sold books'), [8000, 'Sold books', 'i-other']); eq(q('bar 20'), [2000, 'Bar', 'd-fun']);
+  s.settings.rates.SGD = 1.5; eq(q('€10 lunch'), [1500, 'Lunch', 'd-food']); eq(q('blah 3')[2], null);
+});
+test('euro entry still works with a € sign and bar', () => { const r = c.parseQuick('€18 bar', T); eq([r.amount, r.cur, r.cat, r.method], [1800, 'EUR', 'fun', undefined]); });
+test('trip savings: starting savings plus income minus spending, never touching the exchange budget', () => {
+  const s = D(); s.settings.rates.SGD = 1.5; s.daily.opening = 100000;
+  eq(c.tripSavings(D()).started, false);
+  s.daily.tx = [dx('2027-01-25', 250000, 'i-salary'), dx('2027-01-26', 50000, 'd-food'), dx('2027-02-01', 30000, 'd-fun')];
+  const v = c.tripSavings(s); eq([v.started, v.income, v.spent, v.total, v.eur, v.perMonth], [true, 250000, 80000, 270000, 180000, 36000]);
+  const m = c.dailyStats(s, '2027-01'); eq([m.income, m.spent, m.left], [250000, 50000, 200000]);
+  eq(c.monthStats(s, '2027-01', '2027-01-27').spent, 0);
+});
+test('commute auto-log: chosen days, catches up, no repeats, pauses during the exchange', () => {
+  const s = D(), k = s.daily.commute, dates = () => s.daily.tx.map(t => t.date);
+  eq(c.runCommute(s, '2027-01-08'), 0);
+  Object.assign(k, { on: true, fare: 119, trips: 2, last: '2027-01-07' });
+  eq(c.runCommute(s, '2027-01-08'), 1); eq(s.daily.tx[0].amount, 238); eq(c.runCommute(s, '2027-01-08'), 0);
+  eq(c.runCommute(s, '2027-01-12'), 2); eq(dates(), ['2027-01-08', '2027-01-11', '2027-01-12']);
+  s.daily.tx.pop(); eq(c.runCommute(s, '2027-01-12'), 0); // a deleted day stays deleted
+  Object.assign(s.settings, { start: '2027-01-14', months: 1 });
+  eq(c.runCommute(s, '2027-01-20'), 1); eq(dates().pop(), '2027-01-13');
+  k.last = '2026-01-01'; s.settings.start = ''; s.daily.tx = []; c.runCommute(s, '2027-01-20'); assert.ok(s.daily.tx.length <= 45);
+});
+test('older saves and backups gain an empty everyday tab; clearing one side leaves the other', () => {
+  const old = S(); delete old.daily; old.tx = [tx(T, 5)];
+  const s = c.normaliseState(JSON.parse(JSON.stringify(old))); eq([s.daily.tx, s.daily.cur, s.daily.commute.on], [[], 'SGD', false]);
+  s.daily.tx = [dx(T, 5, 'd-food')]; s.daily.commute.on = true;
+  eq([c.clearHistory(s, T).daily.tx.length, c.clearHistory(s, T).tx.length], [1, 0]);
+  const n = c.clearDaily(s, T); eq([n.tx.length, n.daily.tx.length, n.daily.commute.on, n.daily.commute.last], [1, 0, true, T]);
+  assert.throws(() => c.normaliseState({ ...s, daily: { tx: [{ amount: 'x' }] } }));
+  assert.match(c.dailyCsv(s), /Expense,,Food,0\.05/);
 });
