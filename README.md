@@ -6,6 +6,7 @@ A private, offline expense tracker for a student exchange in Germany, set up for
 - Quick buttons, spending categories and the Everyday screen can be changed to suit you.
 - Expenses are stored only in the browser or installed app on that device. There is no account or server.
 - By default, the only outside request is for exchange rates, checked every few hours while the app is open (frankfurter.dev). No expense data is sent.
+- New payments are looked for on opening, every half a minute while the app is open, and by pulling down.
 - Optionally, an Apple Shortcut on the Home Screen can add expenses, through a second small script of your own.
 - Optionally, payments and income can be read from your bank’s emails by a Google Apps Script you run in your own account. Its link and key stay on the device and out of backups.
 

@@ -3,7 +3,7 @@ import { ICATS, DAILY_KEYWORDS, COLORS, CAT_ICONS, STATES, THEMES, BILL_PRESETS,
 import { ICONS } from './icons.js';
 import { calm, move, shake, before, after, ink, slosh, glow, dragLens, gesture, roll } from './motion.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', BUTTON_KEY = 'zahlen.button', VERSION = '2.2';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', BUTTON_KEY = 'zahlen.button', VERSION = '2.3';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -109,7 +109,7 @@ function viewToday() {
   const t = today(), list = state.tx.filter(x => x.date === t).sort(latest);
   const bills = c.dueBills(state, `${c.monthOf(t)}-01`, c.addDays(t, 7));
   const s = state.settings;
-  return `<header class="top"><div><small>${dt(t, { weekday: 'long', day: 'numeric', month: 'long' })}</small><h1>${s.city ? esc(s.city) : 'Today'}</h1></div><button class="round" data-act="open" data-id="settings" aria-label="Settings">${ic('settings')}</button></header>
+  return `<header class="top"><div><small>${dt(t, { weekday: 'long', day: 'numeric', month: 'long' })}</small><h1>${s.city ? esc(s.city) : 'Today'}</h1></div><div class="acts">${refreshButton()}<button class="round" data-act="open" data-id="settings" aria-label="Settings">${ic('settings')}</button></div></header>
   ${hero()}
   ${savingsRow()}
   <form class="quick" data-form="quick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “rewe 23,40”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
@@ -180,7 +180,7 @@ function viewGermany() {
 /* ---------- Everyday ---------- */
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const commuteText = k => { const ds = [1, 2, 3, 4, 5, 6, 0].filter(d => k.days.includes(d)), all = ds.join(''); return `${day$(k.fare * k.trips)} ${all === '12345' ? 'on weekdays' : all === '1234560' ? 'every day' : `on ${ds.map(d => DAYS[d]).join(', ')}`}`; };
-const dailyRow = (t, when) => row(catById(t.cat).icon, t.note || catById(t.cat).name, [when === true ? dayName(t.date) : '', t.note ? catById(t.cat).name : '', t.auto ? 'Added automatically' : t.bank ? t.card || 'Card' : t.sub ? 'Subscription' : ''].filter(Boolean).join(' · '), `<b class="num">${c.isIncome(t) ? '+' : ''}${day$(t.amount)}</b>`, 'edit-daily', t.id, catById(t.cat).color);
+const dailyRow = (t, when) => row(catById(t.cat).icon, t.note || catById(t.cat).name, [when === true ? dayName(t.date) : '', t.note ? catById(t.cat).name : '', t.auto ? 'Added automatically' : t.bank ? t.card || 'Card' : t.sub ? 'Subscription' : ''].filter(Boolean).join(' · '), `<b class="num">${c.isIncome(t) ? '+' : '−'}${day$(t.amount)}</b>`, 'edit-daily', t.id, catById(t.cat).color);
 const autoRow = () => `<button class="row" role="switch" aria-checked="${state.daily.auto}" data-act="auto"><span class="chip-ic">${ic('sun')}</span><span class="grow"><b>Auto tracking</b><small>Bank emails and MRT &amp; bus fares</small></span><i class="switch"></i></button>`;
 const useSeg = () => `<div class="seg" role="group" aria-label="App mode">${[['exchange', 'Exchange'], ['everyday', 'Everyday']].map(([id, n]) => `<button data-act="use" data-id="${id}" aria-pressed="${state.settings.use === id}">${n}</button>`).join('')}</div>`;
 const usePanel = () => `<div class="card pad"><b>App mode</b>${useSeg()}<p class="dim small">Exchange shows everything. Everyday shows only your day-to-day money, with its own activity and insights. Both keep tracking subscriptions, and nothing is deleted when you switch.</p></div>`;
@@ -199,6 +199,7 @@ function links() {
   let v; try { v = JSON.parse(localStorage.getItem(BANK_KEY)); } catch { /* unreadable: treat as none */ }
   return Array.isArray(v) ? v : v?.url ? [{ id: 'first', name: 'Trust card', from: state.daily.bank.from || today(), last: 0, ...v }] : [];
 }
+const refreshButton = () => state.daily.auto && links().length ? `<button class="round" data-act="refresh" aria-label="Check for new payments">${ic('refresh-cw')}</button>` : '';
 const saveLinks = l => l.length ? localStorage.setItem(BANK_KEY, JSON.stringify(l)) : localStorage.removeItem(BANK_KEY);
 // The Home Screen button's own script: { url, key, last, seen }. Also kept out of backups.
 const button = () => { try { const b = JSON.parse(localStorage.getItem(BUTTON_KEY)); return b?.url ? b : null; } catch { return null; } };
@@ -272,7 +273,7 @@ function viewDaily() {
     recent: () => everyday() ? recentDaily() : `${cats.length ? `<h2 class="h">By category</h2><div class="card bars">${(ui.allCats ? cats : cats.slice(0, 3)).map(([id, v]) => `<div class="bar">${ic(catById(id).icon)}<span class="grow"><span class="split"><span>${catName(id)}</span><b class="num">${day$(v)}</b></span><i style="width:${Math.max(1, v / max * 100)}%"></i></span></div>`).join('')}${cats.length > 3 ? `<button class="more" data-act="all-cats" aria-expanded="${!!ui.allCats}">${ui.allCats ? 'Show fewer' : `Show all ${cats.length}`}</button>` : ''}</div>` : ''}
   ${m.tx.length ? byDay([...m.tx].sort(latest), dailyRow, dayTotal) : `<div class="card">${empty('wallet', 'Nothing logged this month', 'Tap + or a quick button to add everyday spending.')}</div>`}`,
   };
-  return `<header class="top"><div><small>${everyday() ? dt(today(), { weekday: 'long', day: 'numeric', month: 'long' }) : 'Separate from your exchange'}</small><h1>Everyday</h1></div><button class="round" data-act="open" data-id="dsettings" aria-label="Everyday settings">${ic('settings')}</button></header>
+  return `<header class="top"><div><small>${everyday() ? dt(today(), { weekday: 'long', day: 'numeric', month: 'long' }) : 'Separate from your exchange'}</small><h1>Everyday</h1></div><div class="acts">${refreshButton()}<button class="round" data-act="open" data-id="dsettings" aria-label="Everyday settings">${ic('settings')}</button></div></header>
   ${d.home.filter(x => x.on).map(x => parts[x.id]()).join('')}
   <button class="more" data-act="open" data-id="layout">Edit this screen</button>${backupNotice()}`;
 }
@@ -328,7 +329,7 @@ const SHEETS = {
     if (ui.arg === 'new') return `${head('Add an email account', 'bank')}<p class="lead">Set up the script in the Gmail account that gets the emails, then paste its link and key.</p>${form}`;
     return `${head('Bank emails', 'auto')}<div class="card" id="bankstate">${l.map(x => `<div class="row static"><span class="chip-ic">${ic('credit-card')}</span><span class="grow"><b>${esc(x.name)}</b><small>${esc(bankText(x))}</small></span><button class="round" data-act="bank-off" data-id="${esc(x.id)}" aria-label="Disconnect ${esc(x.name)}">${ic('x')}</button></div>`).join('')}</div>
     <button class="primary" data-act="bank-now">Check now</button><button class="secondary" data-act="bank-new">${ic('plus')}Add another email account</button>
-    <p class="dim note">New payments and income are added when you open Zahlen. If you move money between your own accounts, check it isn’t counted. During your exchange, S$ payments such as subscriptions are still added; log other currencies yourself. A payment you delete stays deleted.</p>`;
+    <p class="dim note">New payments and income are added when you open Zahlen, and every half a minute while it’s open. If you move money between your own accounts, check it isn’t counted. During your exchange, S$ payments such as subscriptions are still added; log other currencies yourself. A payment you delete stays deleted.</p>`;
   },
   button() {
     const b = button(), s = state.settings, top = head('Home Screen button', everyday() ? 'dsettings' : 'settings');
@@ -678,6 +679,7 @@ const ACT = {
     const n = c.subIdeas(state, today()).length; toast(!r.ok ? r.message : n ? `${plural(n, 'possible subscription')} found` : 'No new monthly charges found');
   },
   'del-sub': id => { state.daily.subs = state.daily.subs.filter(b => b.id !== id); openSheet('subs'); commit(); },
+  refresh: () => refresh(),
   'bank-now': async (_, el) => { el.disabled = true; el.textContent = 'Checking…'; await syncBank(true); if (ui.sheet === 'bank') drawSheet(); },
   'button-now': async (_, el) => { el.disabled = true; el.textContent = 'Checking…'; await syncButton(true); if (ui.sheet === 'button') drawSheet(); },
   'button-off': () => { const old = button(); saveButton(null); ui.buttonErr = ''; sheet.close(); commit(); toast('Home Screen button disconnected', () => { saveButton(old); commit(); }); },
@@ -1012,22 +1014,26 @@ async function askOnce({ url, key }, since) {
   } catch { return { message: 'Couldn’t reach your script. Check the link and that access is set to Anyone.' }; }
 }
 const keepFound = items => { const d = state.daily, had = new Set(d.found.map(f => f.key)); d.found.push(...c.findRecurring(items.filter(p => p.kind !== 'in').map(p => ({ ...p, note: c.shopName(p.shop) }))).filter(f => !had.has(f.key))); };
-let bankBusy = false;
-async function syncBank(force) {
-  const due = links().filter(l => { const age = Date.now() - l.last; return force || !(age >= 0 && age < 5 * 6e4); });
-  if (!state.daily.auto || !due.length || bankBusy || (!force && !navigator.onLine)) return;
-  bankBusy = true;
+let bankBusy = null;
+// Only one check runs at a time. If you ask during an automatic one, yours follows it, so there's always an answer.
+function syncBank(force) {
+  if (bankBusy) return force ? bankBusy.then(() => syncBank(true)) : bankBusy;
+  const due = links().filter(l => { const age = Date.now() - l.last; return force || !(age >= 0 && age < 15e3); });
+  if (!state.daily.auto || !due.length || (!force && !navigator.onLine)) return Promise.resolve();
+  return bankBusy = checkBank(due, force).finally(() => { bankBusy = null; });
+}
+async function checkBank(due, force) {
   // Look back 3 days before the last check, in case an email arrived late.
-  const got = await Promise.all(due.map(async l => [l, await askBank(l, l.last ? l.last - 3 * 864e5 : Date.parse(`${l.from}T00:00`), () => force && toast('Still reading your emails…'))])); bankBusy = false;
+  const got = await Promise.all(due.map(async l => [l, await askBank(l, l.last ? l.last - 3 * 864e5 : Date.parse(`${l.from}T00:00`), () => force && toast('Still reading your emails…'))]));
   if (!state.daily.auto) return;
-  const n = { added: 0, foreign: 0 }, now = Date.now(); let bad = '';
+  const n = { added: 0, foreign: 0 }, now = Date.now(), was = localStorage.getItem(KEY) + JSON.stringify(ui.bankErr); let bad = '';
   for (const [l, r] of got) {
     const live = links(), mine = live.find(x => x.id === l.id); if (!mine) continue; // disconnected meanwhile
     ui.bankErr[l.id] = r.ok ? '' : r.message;
     if (!r.ok) { bad ||= `${l.name}: ${r.message}`; continue; }
     const one = c.importBank(state, r.items, now, mine); n.added += one.added; n.foreign += one.foreign; mine.last = now; saveLinks(live);
   }
-  save(); renderIfIdle();
+  save(); if (localStorage.getItem(KEY) + JSON.stringify(ui.bankErr) !== was) renderIfIdle(); // most checks find nothing, so the screen stays as it is
   if (n.added || n.foreign || (force && !bad)) toast(bankSummary(n)); else if (force) toast(bad);
 }
 /* ---------- Home Screen button ---------- */
@@ -1059,20 +1065,47 @@ async function collect(force) {
   if (added.length) { renderIfIdle(); toast(added.length === 1 ? `${money(added[0].amount, added[0].cur)} added from your Home Screen` : `${plural(added.length, 'expense')} added from your Home Screen`); }
   else if (force) toast(r.ok ? 'Nothing new to collect' : r.message);
 }
+/* ---------- checking for new payments by hand ---------- */
+const spin = on => root.classList.toggle('checking', on);
+let refreshing = null;
+function refresh() {
+  return refreshing ||= (async () => {
+    spin(true); const least = new Promise(f => setTimeout(f, 700)); // long enough to be seen
+    if (!navigator.onLine) toast('You’re offline. Try again when you’re connected.');
+    else { syncButton(); const rates = fetchRates(); if (state.daily.auto && links().length) await syncBank(true); else { await rates; toast(links().length ? 'Auto tracking is off, so bank emails aren’t checked' : 'Up to date'); } }
+    await least;
+  })().finally(() => { refreshing = null; spin(false); });
+}
+// Pull down at the top of a screen. Only in the installed app, because Safari already reloads the page that way.
+const puller = $('.pull'), FAR = 120; let tug = null;
+const settle = y => { puller.classList.add('go'); puller.style.translate = `0 ${y}rem`; puller.style.opacity = y ? 1 : 0; puller.classList.remove('ready'); };
+addEventListener('touchstart', e => { tug = installed && !ui.sheet && !refreshing && scrollY <= 0 && e.touches.length === 1 && !e.target.closest('.dock, #install, input, select') ? { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0, on: false } : null; }, { passive: true });
+addEventListener('touchmove', e => {
+  if (!tug) return;
+  const d = tug.d = e.touches[0].clientY - tug.y;
+  if (!tug.on) { if (Math.abs(e.touches[0].clientX - tug.x) > Math.max(8, d) || d < -8 || scrollY > 0) { tug = null; return; } if (d < 12) return; tug.on = true; puller.classList.remove('go'); }
+  const p = Math.max(0, Math.min(1, d / FAR)); puller.style.translate = `0 ${p * 4.2 + Math.max(0, d - FAR) / 160}rem`; puller.style.opacity = p; puller.firstElementChild.style.rotate = `${p * 300}deg`; puller.classList.toggle('ready', p === 1);
+}, { passive: true });
+const release = go => { const t = tug; tug = null; if (!t?.on) return; if (go && t.d >= FAR) { settle(3.8); refresh().finally(() => settle(0)); } else settle(0); };
+addEventListener('touchend', () => release(true)); addEventListener('touchcancel', () => release(false));
+// While Zahlen is on screen, new payments are looked for every half a minute.
+setInterval(() => { if (!document.hidden) syncBank(); }, 3e4);
 setInterval(() => fetchRates(), 15 * 6e4);
 addEventListener('online', () => { fetchRates(); syncBank(); syncButton(); });
+// The refresh button turns while the check on opening runs, so it's clear when the figures are up to date.
+const checkOnOpen = () => { if (!refreshing) { spin(true); syncBank().finally(() => { if (!refreshing) spin(false); }); } };
 let shownDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const added = syncCommute();
   if (added || shownDay !== today()) { shownDay = today(); ui.month = c.monthOf(shownDay); render(); }
-  fetchRates(); syncBank(); syncButton();
+  fetchRates(); checkOnOpen(); syncButton();
 });
 addEventListener('storage', e => { if (e.key === KEY) { state = load(); setTheme(); render(); } });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
 
 const iphone = /iPhone|iPad/.test(navigator.userAgent);
-$('#new').innerHTML = ic('plus');
+$('#new').innerHTML = ic('plus'); puller.innerHTML = ic('refresh-cw');
 document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show pressed states on pages that listen for touches
 new ResizeObserver(() => placeLens()).observe($('nav'));
 document.querySelectorAll('nav [data-icon]').forEach(b => b.insertAdjacentHTML('afterbegin', ic(b.dataset.icon)));
@@ -1083,5 +1116,5 @@ if (iphone && !installed && !state.settings.ready) $('#install').hidden = false;
 else if (!state.settings.ready) openSheet('welcome');
 $('#skip-install').addEventListener('click', () => { $('#install').hidden = true; openSheet('welcome'); });
 fetchRates();
-syncBank(); syncButton();
+checkOnOpen(); syncButton();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
