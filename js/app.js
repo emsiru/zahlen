@@ -2,7 +2,7 @@ import * as c from './core.js';
 import { CATS, DCATS, ICATS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', VERSION = '1.4';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.5';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -171,7 +171,9 @@ function viewGermany() {
 /* ---------- Everyday ---------- */
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const commuteText = k => { const ds = [1, 2, 3, 4, 5, 6, 0].filter(d => k.days.includes(d)), all = ds.join(''); return `${day$(k.fare * k.trips)} ${all === '12345' ? 'on weekdays' : all === '1234560' ? 'every day' : `on ${ds.map(d => DAYS[d]).join(', ')}`}`; };
-const dailyRow = t => row(catById(t.cat).icon, t.note || catById(t.cat).name, [t.note ? catById(t.cat).name : '', t.auto ? 'Added automatically' : ''].filter(Boolean).join(' · '), `<b class="num">${c.isIncome(t) ? '+' : ''}${day$(t.amount)}</b>`, 'edit-daily', t.id);
+const dailyRow = t => row(catById(t.cat).icon, t.note || catById(t.cat).name, [t.note ? catById(t.cat).name : '', t.auto ? 'Added automatically' : t.bank ? 'Trust card' : ''].filter(Boolean).join(' · '), `<b class="num">${c.isIncome(t) ? '+' : ''}${day$(t.amount)}</b>`, 'edit-daily', t.id);
+const bankLink = () => { try { return JSON.parse(localStorage.getItem(BANK_KEY)); } catch { return null; } };
+const bankText = () => { const at = state.daily.bank.last; return ui.bankError || (at ? `Checked ${dayName(c.iso(new Date(at))).replace(/^(Today|Yesterday)$/, m => m.toLowerCase())} at ${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet'); };
 // Shown on Today until the exchange starts.
 function savingsRow() {
   const v = c.tripSavings(state), s = state.settings;
@@ -191,7 +193,7 @@ function viewDaily() {
   ${savingsCard()}
   <form class="quick" data-form="dquick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “lunch 5.50”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
   <div class="favs" role="group" aria-label="Favourites">${d.favs.map(f => `<button class="pill" data-act="dfav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${day$(f.amount)}</span></button>`).join('')}<button class="pill dim" data-act="dfavs">Edit</button></div>
-  <div class="card">${row('tram-front', 'MRT & bus auto-log', k.on ? commuteText(k) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
+  <div class="card">${row('credit-card', 'Trust card', bankLink() ? bankText() : 'Add your card payments automatically', undefined, 'open', 'bank')}${bankLink() ? '' : row('tram-front', 'MRT & bus auto-log', k.on ? commuteText(k) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
   ${backupNotice()}
   ${monthNav()}
   <div class="card pad"><dl class="trio"><div><dt>Income</dt><dd class="num">${day$(m.income)}</dd></div><div><dt>Spent</dt><dd class="num">${day$(m.spent)}</dd></div><div><dt>Left over</dt><dd class="num">${day$(m.left)}</dd></div></dl>${d.budget ? meter(m.spent, d.budget, day$) : ''}</div>
@@ -236,6 +238,12 @@ const SHEETS = {
     <form data-form="commute" class="card pad">${field('Usual fare for one trip', amtD('fare', k.fare, 'required'))}${field('Trips a day', inp('trips', k.trips, 'type="number" inputmode="numeric" min="1" max="20" required'))}
     <fieldset><legend>Travel days</legend><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" name="d${d}" ${k.days.includes(d) ? 'checked' : ''}>${DAYS[d]}</label>`).join('')}</div></fieldset>
     <button class="primary">${k.on ? 'Save changes' : 'Turn on'}</button></form>${k.on ? '<button class="secondary" data-act="commute-off">Turn off</button>' : ''}<p class="dim note">It pauses by itself during your exchange dates.</p>`;
+  },
+  bank() {
+    if (bankLink()) return `${head('Trust card')}<div class="card pad"><b>Connected</b><p class="dim" id="bankstate">${esc(bankText())}</p><p class="dim">New card payments are added when you open Zahlen. PayNow, transfers and refunds aren’t included.</p><button class="primary" data-act="bank-now">Check now</button></div><button class="secondary danger" data-act="bank-off">Disconnect</button><p class="dim note">Pauses during your exchange dates. Delete a payment here and it stays deleted.</p>`;
+    return `${head('Trust card')}<p class="lead">Adds card payments from Trust’s emails, using a private script in your own Google account.</p>
+    <form data-form="bank" class="card pad">${field('Script link', inp('url', '', 'type="url" required autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/…/exec"'))}${field('Private key', inp('key', '', 'type="password" required autocomplete="off"'), 'Kept only on this phone, and left out of backups.')}${field('Add payments from', inp('from', today(), `type="date" required max="${today()}"`), 'Up to 90 days back.')}<button class="primary">Connect</button></form>
+    <p class="dim note">Real MRT and bus fares replace the auto-log from that date, so it turns off.</p>`;
   },
   dsettings() {
     const d = state.daily;
@@ -325,7 +333,7 @@ const SHEETS = {
     <form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
     <div class="field"><label for="rate"><span>${s.home} for €1</span></label><div class="inline"><input id="rate" name="rate" value="${s.rates[s.home]}" inputmode="decimal" aria-describedby="ratenote"><button type="button" class="pill" data-act="rate-now">Update now</button></div><small id="ratenote">${rateNote()}</small></div><button class="primary">Save settings</button></form>
     <h3>Your data</h3><div class="card">${row('download', 'Back up', s.lastBackup ? `Last saved ${dayName(s.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}${row('upload', 'Restore a backup', 'Replaces what’s on this phone', undefined, 'restore')}${row('file-text', 'Export exchange expenses', 'CSV for Excel or Numbers', undefined, 'csv')}${row('file-text', 'Export everyday entries', 'CSV for Excel or Numbers', undefined, 'dcsv')}</div>
-    <button class="secondary danger" data-act="open" data-id="reset">${ic('trash-2')}Reset</button><p class="dim note">Zahlen ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates.</p>`;
+    <button class="secondary danger" data-act="open" data-id="reset">${ic('trash-2')}Reset</button><p class="dim note">Zahlen ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates${bankLink() ? ', and to fetch your card payments from your own script' : ''}.</p>`;
   },
   reset() {
     return `${head('Reset', 'settings')}<p class="lead">Your data exists only on this device. Save a backup first if you might want it again.</p>
@@ -472,6 +480,8 @@ const ACT = {
   dfav: id => { const f = state.daily.favs.find(x => x.id === id); addDaily({ date: today(), amount: f.amount, cat: f.cat, note: f.note }); },
   dfavs: () => openSheet('favs', 'daily'),
   dcsv: () => shareFile(`zahlen-everyday-${today()}.csv`, '\ufeff' + c.dailyCsv(state), 'text/csv'),
+  'bank-now': async (_, el) => { el.disabled = true; await syncBank(true); if (el.isConnected) { el.disabled = false; $('#bankstate').textContent = bankText(); } },
+  'bank-off': () => { localStorage.removeItem(BANK_KEY); ui.bankError = ''; sheet.close(); commit(); toast('Disconnected. Past entries are kept.'); },
   'commute-off': () => { state.daily.commute.on = false; sheet.close(); commit(); toast('Auto-log is off. Past entries are kept.'); },
   undo: () => { hideToast(); undoFn?.(); undoFn = null; },
   month: n => { ui.month = c.shiftMonth(ui.month, +n); render(); },
@@ -526,7 +536,7 @@ const ACT = {
   'reset-go': () => {
     const { scope, step } = ui.arg;
     if (step === 1) return openSheet('confirm', { scope, step: 2 });
-    if (scope === 'all') { state = c.freshState(); localStorage.removeItem(`${KEY}.damaged`); localStorage.removeItem(OLD_KEY); if (save()) location.reload(); return; }
+    if (scope === 'all') { state = c.freshState(); localStorage.removeItem(`${KEY}.damaged`); localStorage.removeItem(OLD_KEY); localStorage.removeItem(BANK_KEY); if (save()) location.reload(); return; }
     state = scope === 'daily' ? c.clearDaily(state, today()) : c.clearHistory(state, today()); Object.assign(ui, { month: c.monthOf(today()), q: '', cat: '', lastSafe: null });
     sheet.close(); commit(); toast('History cleared. You’re starting fresh.');
   },
@@ -564,6 +574,15 @@ const FORM = {
     if (!k.on) k.last = c.addDays(today(), -1);
     Object.assign(k, { on: true, fare, days, trips: Math.min(20, Math.max(1, Math.round(+d.trips) || 1)) });
     const n = syncCommute(); sheet.close(); commit(); toast(n ? 'Auto-log is on. Today’s fare is added.' : 'Auto-log is on');
+  },
+  bank: async (d, form) => {
+    const url = d.url.trim(), key = d.key.trim(), btn = form.querySelector('.primary');
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('That link should start with script.google.com and end in /exec');
+    btn.disabled = true; btn.textContent = 'Connecting…';
+    const r = await askBank({ url, key }, Date.parse(`${d.from}T00:00`));
+    if (!r.ok) { btn.disabled = false; btn.textContent = 'Connect'; return toast(r.message); }
+    localStorage.setItem(BANK_KEY, JSON.stringify({ url, key })); c.startBank(state, d.from); ui.bankError = '';
+    const n = c.importBank(state, r.items, Date.now()); if (ui.sheet === 'bank') sheet.close(); commit(); toast(`Connected. ${bankSummary(n)}`);
   },
   dsettings: d => { Object.assign(state.daily, { opening: amountOf(d, 'opening'), budget: amountOf(d, 'budget') }); sheet.close(); commit(); toast('Settings saved'); },
   quick: (d, form) => {
@@ -686,16 +705,44 @@ function showRates() {
     if (box.value === box.defaultValue) box.value = box.defaultValue = state.settings.rates[state.settings.home];
     $('#ratenote').textContent = rateNote();
   }
+  renderIfIdle();
+}
+function renderIfIdle() {
+  ui.stale = true;
   if (!ui.sheet && !main.querySelector('[name=q]')?.value && !/INPUT|SELECT/.test(document.activeElement?.tagName)) render();
 }
+/* ---------- card payments ---------- */
+const bankSummary = n => `${n.added ? `${plural(n.added, 'payment')} added.` : 'No new payments.'}${n.foreign ? ` ${plural(n.foreign, 'payment')} in other currencies must be added by hand.` : ''}`;
+async function askBank({ url, key }, since) {
+  if (!navigator.onLine) return { message: 'You’re offline. Try again when you’re connected.' };
+  try {
+    // Sent as plain text, because Google's scripts can't answer the check browsers make before sending JSON.
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ key, since }), credentials: 'omit', signal: AbortSignal.timeout(60000) }), j = await r.json();
+    if (j.ok && Array.isArray(j.items)) return j;
+    return { message: j.error === 'key' ? 'The private key doesn’t match' : 'Your script couldn’t read your emails' };
+  } catch { return { message: 'Couldn’t reach your script. Check the link and that access is set to Anyone.' }; }
+}
+let bankBusy = false;
+async function syncBank(force) {
+  const link = bankLink(), b = state.daily.bank, age = Date.now() - b.last;
+  if (!link || bankBusy || (!force && (!navigator.onLine || (age >= 0 && age < 5 * 6e4)))) return;
+  bankBusy = true;
+  // Look back 3 days before the last check, in case an email arrived late.
+  const r = await askBank(link, b.last ? b.last - 3 * 864e5 : Date.parse(`${b.from || today()}T00:00`)); bankBusy = false;
+  if (!bankLink()) return;
+  if (!r.ok) { ui.bankError = r.message; if (force) toast(r.message); return renderIfIdle(); }
+  ui.bankError = '';
+  const n = c.importBank(state, r.items, Date.now()); save(); renderIfIdle();
+  if (force || n.added || n.foreign) toast(bankSummary(n));
+}
 setInterval(() => fetchRates(), 15 * 6e4);
-addEventListener('online', () => fetchRates());
+addEventListener('online', () => { fetchRates(); syncBank(); });
 let shownDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const added = syncCommute();
   if (added || shownDay !== today()) { shownDay = today(); ui.month = c.monthOf(shownDay); ui.lastSafe = null; render(); }
-  fetchRates();
+  fetchRates(); syncBank();
 });
 addEventListener('storage', e => { if (e.key === KEY) { state = load(); setTheme(); render(); } });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
@@ -710,4 +757,5 @@ if (iphone && !installed && !state.settings.ready) $('#install').hidden = false;
 else if (!state.settings.ready) openSheet('welcome');
 $('#skip-install').addEventListener('click', () => { $('#install').hidden = true; openSheet('welcome'); });
 fetchRates();
+syncBank();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

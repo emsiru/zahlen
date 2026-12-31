@@ -134,6 +134,17 @@ test('commute auto-log: chosen days, catches up, no repeats, pauses during the e
   eq(c.runCommute(s, '2027-01-20'), 1); eq(dates().pop(), '2027-01-13');
   k.last = '2026-01-01'; s.settings.start = ''; s.daily.tx = []; c.runCommute(s, '2027-01-20'); assert.ok(s.daily.tx.length <= 45);
 });
+test('card payments: added once, linked to typed entries, real fares replace estimates', () => {
+  const s = D(), d = s.daily, p = (id, amount, shop, date = T, cur = 'SGD') => ({ id, amount, shop, date, cur });
+  eq(['BUS/MRT SINGAPORE SG', 'GRAB* RIDE SINGAPORE SG', 'REWE MUNICH DE', 'SG'].map(c.shopName), ['BUS/MRT', 'Grab Ride', 'Rewe Munich', 'Sg']);
+  d.commute.on = true; d.tx = [{ id: 'a', date: T, amount: 238, cat: 'd-transit', note: '', auto: true }, { id: 'b', date: '2020-01-01', amount: 238, cat: 'd-transit', note: '', auto: true }, dx(T, 550, 'd-food')];
+  c.startBank(s, T); eq([d.commute.on, d.tx.length], [false, 2]);
+  const list = [p('1', 199, 'BUS/MRT SINGAPORE SG'), p('2', 550, 'KOPITIAM SINGAPORE SG'), p('3', 10, 'BUS/MRT SINGAPORE SG'), p('4', 100000, 'LAWSON TOKYO JP', T, 'JPY'), p('5', 900, 'OLD SHOP', '2020-01-01'), p('6', 1000, 'MYSTERY PTE SG'), { id: 7 }, null];
+  eq(c.importBank(s, list, 5), { added: 2, foreign: 1 }); eq(d.tx.slice(1).map(t => [t.amount, t.cat, t.bank]), [[550, 'd-food', true], [199, 'd-transit', true], [1000, 'd-other', true]]);
+  d.tx.pop(); eq(c.importBank(s, list, 6), { added: 0, foreign: 0 }); // a deleted payment stays deleted
+  eq(c.importBank(s, [p('8', 1000, 'MYSTERY PTE SG'), p('9', 1000, 'MYSTERY PTE SG')], 7).added, 2); // same price twice in a day is two payments
+  s.settings.start = T; eq(c.importBank(s, [p('10', 300, 'X')], 8).added, 0);
+});
 test('older saves and backups gain an empty everyday tab; clearing one side leaves the other', () => {
   const old = S(); delete old.daily; old.tx = [tx(T, 5)];
   const s = c.normaliseState(JSON.parse(JSON.stringify(old))); eq([s.daily.tx, s.daily.cur, s.daily.commute.on], [[], 'SGD', false]);

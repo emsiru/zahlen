@@ -24,6 +24,7 @@ export function freshState() {
     daily: {
       cur: 'SGD', budget: 0, opening: 0, tx: [],
       commute: { on: false, fare: 0, trips: 2, days: [1, 2, 3, 4, 5], last: '' },
+      bank: { from: '', last: 0, seen: [] }, // card payments; the link and key are stored apart, so backups never hold them
       favs: [{ id: 'd1', note: 'Kopi', amount: 150, cat: 'd-drinks' }, { id: 'd2', note: 'Lunch', amount: 500, cat: 'd-food' }],
     },
     favs: [
@@ -43,7 +44,8 @@ export function normaliseState(raw) {
   s.settings = { ...f.settings, ...raw.settings, rates: { ...f.settings.rates, ...raw.settings.rates } };
   s.pfand = { ...f.pfand, ...raw.pfand };
   for (const k of ['bills', 'trips', 'people', 'settlements', 'cash', 'favs']) if (!Array.isArray(s[k])) s[k] = [];
-  s.daily = { ...f.daily, ...raw.daily, commute: { ...f.daily.commute, ...raw.daily?.commute } };
+  s.daily = { ...f.daily, ...raw.daily, commute: { ...f.daily.commute, ...raw.daily?.commute }, bank: { ...f.daily.bank, ...raw.daily?.bank } };
+  if (!Array.isArray(s.daily.bank.seen)) s.daily.bank.seen = [];
   for (const k of ['tx', 'favs']) if (!Array.isArray(s.daily[k])) s.daily[k] = [];
   if (![...s.tx, ...s.daily.tx].every(t => t && Number.isFinite(t.amount) && /^\d{4}-\d\d-\d\d$/.test(t.date))) throw new Error('This backup contains damaged entries.');
   return s;
@@ -264,6 +266,35 @@ export function runCommute(state, today) {
   }
   k.last = today;
   return n;
+}
+
+// "BUS/MRT SINGAPORE SG" -> "BUS/MRT", "GRAB* RIDE SINGAPORE SG" -> "Grab Ride"
+export function shopName(raw) {
+  const s = String(raw).replace(/\*/g, ' ').replace(/\s+/g, ' ').trim().replace(/(.)\s+[A-Z]{2}$/, '$1').replace(/(.)\s+SINGAPORE$/i, '$1').slice(0, 40).trim();
+  return /^BUS\/MRT/i.test(s) ? 'BUS/MRT' : s.toLowerCase().replace(/(^|[\s\-(&@])\p{L}/gu, m => m.toUpperCase());
+}
+// Adds card payments not seen before. A matching entry typed in by hand is linked instead of repeated.
+export function importBank(state, items, now) {
+  const { daily: d, settings: s } = state, { bank: b, tx } = d, seen = new Set(b.seen), out = { added: 0, foreign: 0 };
+  for (const p of items) {
+    if (!p || typeof p.id !== 'string' || !(p.amount > 0) || !/^\d{4}-\d\d-\d\d$/.test(p.date) || seen.has(p.id)) continue;
+    const away = s.start && p.date >= s.start && p.date <= endDate(s), note = shopName(p.shop);
+    if (p.date < b.from || away) continue;
+    seen.add(p.id);
+    if (note === 'BUS/MRT' && p.amount <= 10) continue; // SimplyGo's 10 cent card check, refunded later
+    if (p.cur !== 'EUR' && !s.rates[p.cur]) { out.foreign++; continue; }
+    const amount = p.cur === d.cur ? p.amount : Math.round(toEur(p.amount, p.cur, s.rates) * s.rates[d.cur]);
+    const same = tx.find(t => !t.bank && !t.auto && !isIncome(t) && t.date === p.date && t.amount === amount);
+    if (same) { same.bank = true; continue; }
+    tx.push({ id: `bank-${p.id}`, at: now + out.added, date: p.date, amount, note, cat: guessCat(note, tx, DAILY_KEYWORDS) || 'd-other', bank: true }); out.added++;
+  }
+  b.seen = [...seen].slice(-1000); b.last = now;
+  return out;
+}
+// Real fares replace the estimates from the day the card is connected.
+export function startBank(state, from) {
+  const d = state.daily;
+  d.bank = { ...d.bank, from, last: 0 }; d.commute.on = false; d.tx = d.tx.filter(t => !(t.auto && t.date >= from));
 }
 
 // Positive: they owe me. Negative: I owe them.
