@@ -21,6 +21,16 @@ test('quick entry', () => {
   eq(q('hello'), [null, 'EUR', 'Hello', null, undefined, T]);
 });
 test('learns the category chosen last time', () => eq(c.guessCat('grab', [tx(T, 1, { note: 'Grab', cat: 'transport' })]), 'transport'));
+test('Home Screen button: currency follows the mode, nothing is added twice', () => {
+  const s = S({ start: '2027-04-15', use: 'exchange' }), at = new Date(2027, 3, 15, 12).getTime(), p = (id, amount, note, cur = 'SGD', o = {}) => ({ id, at, amount, note, cur, ...o });
+  eq([c.buttonCur(s, '2027-04-14'), c.buttonCur(s, T)], ['SGD', 'EUR']); s.settings.use = 'everyday'; eq(c.buttonCur(s, T), 'SGD'); s.settings.use = 'exchange'; s.settings.start = ''; eq(c.buttonCur(s, T), 'SGD'); s.settings.start = T;
+  s.daily.tx = []; const list = [p('a', 2340, 'rewe', 'EUR'), p('b', 500, 'chicken rice'), p('c', 500, ''), p('d', 0, 'x'), p('e', 5.5, 'x'), null, p('f', 100, 'x', 'SGD', { at: 'x' })];
+  eq(c.importQuick(s, list).length, 3); eq(s.tx.map(t => [t.id, t.date, t.amount, t.cat, t.note, t.budget]), [['quick-a', T, 2340, 'groceries', 'Rewe', true]]); eq(s.daily.tx.map(t => [t.amount, t.cat]), [[500, 'd-food'], [500, 'd-other']]);
+  eq(c.importQuick(s, list, ['a', 'b', 'c']).length, 0);
+  const bank = (id, amount) => ({ id, cur: 'SGD', amount, shop: 'MYSTERY PTE SG', date: T });
+  eq(c.importBank(s, [bank('1', 500), bank('2', 500), bank('3', 900)], 1, { from: T }).added, 1); // the two typed ones are matched
+  eq(c.importQuick(s, [p('g', 900, 'lunch'), p('h', 900, 'lunch')]).length, 2); eq(s.daily.tx.filter(t => t.amount === 900).map(t => [t.id, t.note, t.cat]), [['bank-3', 'Lunch', 'd-food'], ['quick-h', 'Lunch', 'd-food']]); // email first: linked once
+});
 test('Easter and state holidays', () => {
   eq([c.easter(2026), c.easter(2027), c.easter(2028)], ['2026-04-05', '2027-03-28', '2028-04-16']);
   eq(c.holidays(2027, 'BY')['2027-05-27'], 'Corpus Christi');

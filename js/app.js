@@ -3,7 +3,7 @@ import { ICATS, DAILY_KEYWORDS, COLORS, CAT_ICONS, STATES, THEMES, BILL_PRESETS,
 import { ICONS } from './icons.js';
 import { calm, move, shake, before, after, ink, slosh, glow, dragLens, gesture, roll } from './motion.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '2.1';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', BUTTON_KEY = 'zahlen.button', VERSION = '2.2';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -200,6 +200,11 @@ function links() {
   return Array.isArray(v) ? v : v?.url ? [{ id: 'first', name: 'Trust card', from: state.daily.bank.from || today(), last: 0, ...v }] : [];
 }
 const saveLinks = l => l.length ? localStorage.setItem(BANK_KEY, JSON.stringify(l)) : localStorage.removeItem(BANK_KEY);
+// The Home Screen button's own script: { url, key, last, seen }. Also kept out of backups.
+const button = () => { try { const b = JSON.parse(localStorage.getItem(BUTTON_KEY)); return b?.url ? b : null; } catch { return null; } };
+const saveButton = b => b ? localStorage.setItem(BUTTON_KEY, JSON.stringify(b)) : localStorage.removeItem(BUTTON_KEY);
+const buttonIn = () => c.buttonCur(state, today()) === 'EUR' ? '€' : 'S$';
+const buttonRow = () => row('smartphone', 'Home Screen button', !button() ? 'Add an expense without opening Zahlen' : ui.buttonErr || `Connected, adds in ${buttonIn()}`, undefined, 'open', 'button');
 const bankText = l => ui.bankErr[l.id] || (l.last ? `Checked ${dayName(c.iso(new Date(l.last))).replace(/^(Today|Yesterday)$/, m => m.toLowerCase())} at ${new Date(l.last).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet');
 const cardsText = () => { const l = links(); return !l.length ? 'Add payments and income automatically' : l.length === 1 ? `${l[0].name} · ${bankText(l[0])}` : `${plural(l.length, 'account')} connected`; };
 // Shown on Today until the exchange starts.
@@ -325,6 +330,14 @@ const SHEETS = {
     <button class="primary" data-act="bank-now">Check now</button><button class="secondary" data-act="bank-new">${ic('plus')}Add another email account</button>
     <p class="dim note">New payments and income are added when you open Zahlen. If you move money between your own accounts, check it isn’t counted. During your exchange, S$ payments such as subscriptions are still added; log other currencies yourself. A payment you delete stays deleted.</p>`;
   },
+  button() {
+    const b = button(), s = state.settings, top = head('Home Screen button', everyday() ? 'dsettings' : 'settings');
+    if (!b) return `${top}<p class="lead">Add an expense from your Home Screen with an Apple Shortcut. Zahlen collects it the next time you open it.</p>
+    <form data-form="button" class="card pad">${field('Script link', inp('url', '', 'type="url" required autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/…/exec"'))}${field('Private key', inp('key', '', 'type="password" required autocomplete="off"'), 'Kept only on this phone, and left out of backups.')}<button class="primary">Connect</button></form>
+    <p class="dim note">This uses its own small script, not the one that reads your bank emails.</p>`;
+    return `${top}<div class="card pad"><b>${ui.buttonErr ? 'Not connected right now' : `Adds in ${buttonIn()} now`}</b><p class="dim small">${ui.buttonErr ? esc(ui.buttonErr) : s.use !== 'exchange' ? 'Everyday mode uses S$. In Exchange mode it changes to € once your exchange starts.' : !s.start ? 'It changes to € once your exchange starts. Set your start date in Settings.' : today() < s.start ? `It changes to € on ${dt(s.start, { day: 'numeric', month: 'long' })}, when your exchange starts.` : 'Your exchange has started. Everyday mode uses S$.'}</p></div>
+    <button class="primary" data-act="button-now">Check now</button><button class="secondary" data-act="button-off">Disconnect</button><p class="dim note">Expenses you add with the button appear when you open Zahlen. If you change the app mode, the button follows.</p>`;
+  },
   auto() {
     const d = state.daily;
     return `${head('Automatic')}<div class="card">${row('repeat', 'Subscriptions', subsText(), undefined, 'open', 'subs')}</div>
@@ -343,7 +356,7 @@ const SHEETS = {
   dsettings() {
     const d = state.daily;
     return `${head('Everyday settings')}${usePanel()}<form data-form="dsettings" class="card pad">${field('Savings you already have for the trip', amtD('opening', d.opening), 'Optional. Added to what you save from here.')}${field('Monthly spending limit', amtD('budget', d.budget), 'Optional. Shows how much of it you’ve used.')}<button class="primary">Save</button></form>
-    <div class="card">${row('repeat', 'Automatic', autoText(), undefined, 'open', 'auto')}${row('star', 'Quick buttons', plural(d.favs.length, 'button'), undefined, 'dfavs')}${row('layout-grid', 'Categories', 'Rename, recolour, hide or add your own', undefined, 'dcats')}${row('layout-list', 'Edit this screen', 'Choose what’s shown, and the order', undefined, 'open', 'layout')}${row('file-text', 'Export to spreadsheet', 'Everyday income and expenses', undefined, 'dcsv')}${row('settings', 'App settings', 'Colours, backup, reset', undefined, 'open', 'settings')}</div>`;
+    <div class="card">${row('repeat', 'Automatic', autoText(), undefined, 'open', 'auto')}${row('star', 'Quick buttons', plural(d.favs.length, 'button'), undefined, 'dfavs')}${row('layout-grid', 'Categories', 'Rename, recolour, hide or add your own', undefined, 'dcats')}${row('layout-list', 'Edit this screen', 'Choose what’s shown, and the order', undefined, 'open', 'layout')}${buttonRow()}${row('file-text', 'Export to spreadsheet', 'Everyday income and expenses', undefined, 'dcsv')}${row('settings', 'App settings', 'Colours, backup, reset', undefined, 'open', 'settings')}</div>`;
   },
   add() {
     const a = ui.add, s = state.settings, cents = c.parseAmount(a.str) || 0, e = c.toEur(cents, a.cur, s.rates), budget = a.budget ?? c.defaultInBudget(a.cat || 'other', a.date, s);
@@ -457,9 +470,9 @@ const SHEETS = {
     <div class="seg" role="group" aria-label="Light or dark">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([id, n]) => `<button data-act="mode" data-id="${id}" aria-pressed="${s.mode === id}">${n}</button>`).join('')}</div></div>
     <form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
     <div class="field"><label for="rate"><span>${s.home} for €1</span></label><div class="inline"><input id="rate" name="rate" value="${s.rates[s.home]}" inputmode="decimal" aria-describedby="ratenote"><button type="button" class="pill" data-act="rate-now">Update now</button></div><small id="ratenote">${rateNote()}</small></div><button class="primary">Save settings</button></form>
-    ${everyday() ? '' : `<div class="card">${row('star', 'Quick buttons', plural(state.favs.length, 'button'), undefined, 'xfavs')}${row('layout-grid', 'Categories', 'Rename, hide or add your own', undefined, 'xcats')}</div>`}
+    ${everyday() ? '' : `<div class="card">${row('star', 'Quick buttons', plural(state.favs.length, 'button'), undefined, 'xfavs')}${row('layout-grid', 'Categories', 'Rename, hide or add your own', undefined, 'xcats')}${buttonRow()}</div>`}
     <h3>Your data</h3><div class="card">${row('download', 'Back up', s.lastBackup ? `Last saved ${dayName(s.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}${row('upload', 'Restore a backup', 'Replaces what’s on this phone', undefined, 'restore')}${row('file-text', 'Export exchange expenses', 'CSV for Excel or Numbers', undefined, 'csv')}${row('file-text', 'Export everyday entries', 'CSV for Excel or Numbers', undefined, 'dcsv')}</div>
-    <button class="secondary danger" data-act="open" data-id="reset">${ic('trash-2')}Reset</button><p class="dim note">Zahlen ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates${links().length ? ', and to fetch your payments from your own script' : ''}.</p>`;
+    <button class="secondary danger" data-act="open" data-id="reset">${ic('trash-2')}Reset</button><p class="dim note">Zahlen ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates${links().length || button() ? ', and to fetch your payments from your own scripts' : ''}.</p>`;
   },
   reset() {
     return `${head('Reset', 'settings')}<p class="lead">Your data exists only on this device. Save a backup first if you might want it again.</p>
@@ -617,7 +630,7 @@ $('#file').addEventListener('change', async e => {
   try {
     const next = c.normaliseState(JSON.parse(await f.text()));
     if (!confirm(`Replace everything on this phone with this backup? It has ${plural(next.tx.length, 'exchange expense')} and ${plural(next.daily.tx.length, 'everyday entry')}.`)) return;
-    state = next; saveLinks(links().map(l => ({ ...l, last: 0 }))); syncCommute(); setTheme(); commit(); toast('Backup restored');
+    state = next; saveLinks(links().map(l => ({ ...l, last: 0 }))); syncCommute(); setTheme(); commit(); toast('Backup restored'); syncButton();
   } catch (err) { toast(err instanceof SyntaxError ? 'This file is not a Zahlen backup.' : err.message); }
 });
 
@@ -651,7 +664,7 @@ const ACT = {
     drawSheet(); ui.stale = true; sheet.querySelector('[data-act=auto]').focus();
     toast(on ? 'Auto tracking is on, starting today' : 'Auto tracking is off. Past entries are kept.'); if (on) syncBank().then(() => { if (ui.sheet === 'auto') drawSheet(); });
   },
-  use: (id, el) => { state.settings.use = id; if (id === 'everyday') ui.tab = state.settings.tab = 'daily'; else ui.tab = state.settings.tab = 'today'; save(); ui.stale = true; pressOnly(el); },
+  use: (id, el) => { state.settings.use = id; if (id === 'everyday') ui.tab = state.settings.tab = 'daily'; else ui.tab = state.settings.tab = 'today'; save(); ui.stale = true; pressOnly(el); syncButton(); },
   sub: id => openSheet('sub', state.daily.subs.find(b => b.id === id) || {}),
   idea: id => {
     const f = c.subIdeas(state, today()).find(x => x.key === id), s = state.settings, d = state.daily, known = f.cur === d.cur || f.cur === 'EUR' || s.rates[f.cur];
@@ -666,6 +679,8 @@ const ACT = {
   },
   'del-sub': id => { state.daily.subs = state.daily.subs.filter(b => b.id !== id); openSheet('subs'); commit(); },
   'bank-now': async (_, el) => { el.disabled = true; el.textContent = 'Checking…'; await syncBank(true); if (ui.sheet === 'bank') drawSheet(); },
+  'button-now': async (_, el) => { el.disabled = true; el.textContent = 'Checking…'; await syncButton(true); if (ui.sheet === 'button') drawSheet(); },
+  'button-off': () => { const old = button(); saveButton(null); ui.buttonErr = ''; sheet.close(); commit(); toast('Home Screen button disconnected', () => { saveButton(old); commit(); }); },
   'bank-new': () => openSheet('bank', 'new'),
   slice: id => { // changed in place, so the slices fade instead of being redrawn
     ui.slice = ui.slice === id ? '' : id; const tx = c.dailyStats(state, ui.month).tx.filter(t => !c.isIncome(t)), t = document.createElement('template'), box = $('.donut'), was = box.querySelector('b').textContent;
@@ -730,7 +745,7 @@ const ACT = {
   'reset-go': () => {
     const { scope, step } = ui.arg;
     if (step === 1) return openSheet('confirm', { scope, step: 2 });
-    if (scope === 'all') { state = c.freshState(); localStorage.removeItem(`${KEY}.damaged`); localStorage.removeItem(OLD_KEY); localStorage.removeItem(BANK_KEY); if (save()) location.reload(); return; }
+    if (scope === 'all') { state = c.freshState(); localStorage.removeItem(`${KEY}.damaged`); localStorage.removeItem(OLD_KEY); localStorage.removeItem(BANK_KEY); saveButton(null); if (save()) location.reload(); return; }
     state = scope === 'daily' ? c.clearDaily(state, today()) : c.clearHistory(state, today()); Object.assign(ui, { month: c.monthOf(today()), q: '', cat: '' });
     sheet.close(); commit(); toast('History cleared. You’re starting fresh.');
   },
@@ -784,6 +799,15 @@ const FORM = {
     if (!r.ok) { btn.disabled = false; btn.textContent = 'Connect'; return toast(r.message); }
     const now = Date.now(); saveLinks([...links(), { id: uid(), name, url, key, from: d.from, last: now }]); keepFound(r.items);
     const n = c.importBank(state, r.items, now, { from: d.from, name }); if (ui.sheet === 'bank') sheet.close(); commit(); const k = c.subIdeas(state, today()).length; toast(`Connected. ${bankSummary(n)}${k ? ` ${plural(k, 'possible subscription')} found.` : ''}`);
+  },
+  button: async (d, form) => {
+    const url = d.url.trim(), btn = form.querySelector('.primary');
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('That link should start with script.google.com and end in /exec');
+    if (links().some(l => l.url === url)) return toast('That’s your bank script. The button needs its own.');
+    btn.disabled = true; btn.textContent = 'Connecting…';
+    const b = { url, key: d.key.trim(), last: 0, seen: [] }, r = await askButton(b);
+    if (!r.ok) { btn.disabled = false; btn.textContent = 'Connect'; return toast(r.message); }
+    ui.buttonErr = ''; saveButton(b); keepButton(r.items); if (ui.sheet === 'button') drawSheet(); renderIfIdle(); toast(`Connected. The button adds in ${buttonIn()}.`);
   },
   sub: d => {
     const amount = amountOf(d, 'amount'), b = ui.arg; if (!amount) return toast('Enter an amount');
@@ -842,7 +866,7 @@ const FORM = {
     const s = state.settings, rate = Number(d.rate.replace(',', '.'));
     if (d.home === s.home && edited && rate > 0) { s.rates[s.home] = rate; s.manualRate = true; }
     if (d.home !== s.home) { s.home = d.home; s.manualRate = false; }
-    sheet.close(); commit(); toast('Settings saved');
+    sheet.close(); commit(); toast('Settings saved'); syncButton();
   },
   welcome: d => {
     if (!applySetup(d)) return;
@@ -1006,14 +1030,43 @@ async function syncBank(force) {
   save(); renderIfIdle();
   if (n.added || n.foreign || (force && !bad)) toast(bankSummary(n)); else if (force) toast(bad);
 }
+/* ---------- Home Screen button ---------- */
+// Tells the button's script which mode the app is in and which expenses are saved, and gets the new ones.
+async function askButton({ url, key }, done = []) {
+  if (!navigator.onLine) return { message: 'You’re offline. Try again when you’re connected.' };
+  const mode = { use: state.settings.use, start: state.settings.start, tz: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  try {
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ key, sync: true, mode, done }), credentials: 'omit', signal: AbortSignal.timeout(30000) }), j = await r.json();
+    return j.ok && Array.isArray(j.items) ? j : { message: j.error === 'key' ? 'The private key doesn’t match' : 'The script couldn’t answer. Try again in a minute.' };
+  } catch { return { message: 'Couldn’t reach your script. Check the link and that access is set to Anyone.' }; }
+}
+// The script deletes an expense only after it's saved here, so none is lost if the connection drops.
+function keepButton(items) {
+  const b = button(), added = c.importQuick(state, items, b.seen), ids = items.map(p => p?.id).filter(id => typeof id === 'string');
+  if (added.length && !save()) { state = load(); return []; }
+  saveButton({ ...b, last: Date.now(), seen: [...new Set([...b.seen, ...ids])].slice(-300) }); if (ids.length) askButton(b, ids);
+  return added;
+}
+let buttonBusy = null, buttonAgain = false;
+function syncButton(force) {
+  if (!button() || (!force && !navigator.onLine)) return;
+  if (buttonBusy) { buttonAgain = true; return buttonBusy; } // the mode may have changed since that one was sent
+  return buttonBusy = collect(force).finally(() => { buttonBusy = null; if (buttonAgain) { buttonAgain = false; syncButton(); } });
+}
+async function collect(force) {
+  const b = button(), r = await askButton(b); if (button()?.url !== b.url) return; // disconnected meanwhile
+  ui.buttonErr = r.ok ? '' : r.message; const added = r.ok ? keepButton(r.items) : [];
+  if (added.length) { renderIfIdle(); toast(added.length === 1 ? `${money(added[0].amount, added[0].cur)} added from your Home Screen` : `${plural(added.length, 'expense')} added from your Home Screen`); }
+  else if (force) toast(r.ok ? 'Nothing new to collect' : r.message);
+}
 setInterval(() => fetchRates(), 15 * 6e4);
-addEventListener('online', () => { fetchRates(); syncBank(); });
+addEventListener('online', () => { fetchRates(); syncBank(); syncButton(); });
 let shownDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const added = syncCommute();
   if (added || shownDay !== today()) { shownDay = today(); ui.month = c.monthOf(shownDay); render(); }
-  fetchRates(); syncBank();
+  fetchRates(); syncBank(); syncButton();
 });
 addEventListener('storage', e => { if (e.key === KEY) { state = load(); setTheme(); render(); } });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
@@ -1030,5 +1083,5 @@ if (iphone && !installed && !state.settings.ready) $('#install').hidden = false;
 else if (!state.settings.ready) openSheet('welcome');
 $('#skip-install').addEventListener('click', () => { $('#install').hidden = true; openSheet('welcome'); });
 fetchRates();
-syncBank();
+syncBank(); syncButton();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

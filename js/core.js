@@ -364,6 +364,27 @@ export function importBank(state, items, now, { from = '', name = 'Card' } = {})
   b.seen = [...seen].slice(-1000);
   return out;
 }
+// What the Home Screen button adds in: euros in Exchange mode from the day the exchange starts, otherwise S$. The button's script follows the same rule.
+export const buttonCur = (state, today) => state.settings.use === 'exchange' && state.settings.start && today >= state.settings.start ? 'EUR' : state.daily.cur;
+// Adds what the Home Screen button sent. If the bank's email got here first, that payment takes the typed note instead of being counted twice.
+export function importQuick(state, items, had = []) {
+  const { daily: d, settings: s } = state, seen = new Set(had), added = [];
+  for (const p of items) {
+    if (!p || typeof p.id !== 'string' || seen.has(p.id) || !Number.isInteger(p.amount) || p.amount <= 0 || !Number.isFinite(p.at)) continue;
+    seen.add(p.id);
+    const text = String(p.note || '').trim().slice(0, 60), note = text.charAt(0).toUpperCase() + text.slice(1), t = { id: `quick-${p.id}`, at: p.at, date: iso(new Date(p.at)), amount: p.amount, note };
+    if (p.cur === 'EUR') {
+      const cat = guessCat(note, state.tx, KEYWORDS, allCats(s, 'exchange')) || 'other';
+      state.tx.push({ ...t, cat, method: state.tx.at(-1)?.method || 'card', trip: state.trips.find(x => x.start <= t.date && t.date <= x.end)?.id || '', autoBudget: true, budget: defaultInBudget(cat, t.date, s) });
+    } else {
+      const known = guessCat(note, d.tx, DAILY_KEYWORDS, allCats(s, 'daily')), cat = known && !known.startsWith('i-') ? known : 'd-other';
+      const paid = d.tx.find(x => x.id.startsWith('bank-') && !x.typed && !isIncome(x) && x.date === t.date && x.amount === t.amount);
+      if (paid) { paid.typed = true; if (note) { paid.note = note; if (cat !== 'd-other') paid.cat = cat; } } else d.tx.push({ ...t, cat });
+    }
+    added.push(p);
+  }
+  return added;
+}
 // Adds each subscription on its day every month, during the exchange too. Returns how many were added.
 export function runSubs(state, today) {
   const { subs, tx } = state.daily; let n = 0;
