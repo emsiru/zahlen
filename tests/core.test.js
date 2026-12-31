@@ -107,7 +107,7 @@ test('preset and checklist data is complete', () => {
 });
 /* everyday tab */
 const D = (o = {}) => { const s = S({ start: '', ...o }); return s; };
-const dx = (date, amount, cat) => ({ id: date + cat, date, amount, cat, note: '' });
+const dx = (date, amount, cat, o = {}) => ({ id: date + cat, date, amount, cat, note: '', ...o });
 test('everyday quick entry: S$, income, foreign money', () => {
   const s = D(), q = t => { const r = c.parseDaily(t, T, s); return [r.amount, r.note, r.cat]; };
   eq(q('lunch 5.50'), [550, 'Lunch', 'd-food']); eq(q('$4 kopi'), [400, 'Kopi', 'd-drinks']); eq(q('S$12 grab'), [1200, 'Grab', 'd-ride']);
@@ -173,6 +173,33 @@ test('auto tracking off: nothing is added, and nothing is filled in later', () =
   const s = D(), d = s.daily; Object.assign(d.commute, { on: true, fare: 100, trips: 2, last: '2027-01-07' });
   c.setAuto(s, false, '2027-01-08'); eq(c.runCommute(s, '2027-01-08'), 0);
   c.setAuto(s, true, '2027-01-13'); eq(c.runCommute(s, '2027-01-13'), 1); eq(d.tx[0].date, '2027-01-13');
+});
+test('quick buttons: often-typed entries are suggested, and lists can be reordered', () => {
+  const t = (note, amount, date, o = {}) => ({ note, amount, date, cat: 'd-food', ...o }), three = (n, a, o) => ['01', '02', '03'].map((d, i) => t(n, a + (o?.step || 0) * i, `2027-01-${d}`, o));
+  const list = [...three('Mala', 800), ...three('mala ', 800).slice(0, 1), ...three('Cai png', 450, { step: 50 }), ...three('Kopi', 150), ...three('UNIQLO', 900, { bank: true }), t('Once', 100, '2027-01-01')];
+  eq(c.favIdeas(list, [{ note: 'KOPI' }]).map(f => [f.note.trim(), f.amount, f.times]), [['Mala', 800, 4], ['Cai png', 0, 3]]);
+  const l = [{ id: 'a' }, { id: 'b' }]; eq([c.shift(l, 'a', -1), c.shift(l, 'a', 1), l.map(x => x.id)], [false, true, ['b', 'a']]);
+  const s = S(); s.daily.home = [{ id: 'recent', on: false }, { id: 'nope' }, { id: 'recent' }, null]; eq(c.normaliseState(s).daily.home.map(x => x.id + x.on), ['recentfalse', 'savingstrue', 'quicktrue', 'favstrue', 'autotrue', 'monthtrue']);
+});
+test('own categories: renamed, hidden, added, and used for sorting', () => {
+  const s = S(), g = s.settings, q = t => c.parseDaily(t, T, s).cat, names = k => c.shownCats(g, k).map(x => x.name);
+  c.saveCat(g, 'daily', 'd-drinks', { name: 'Kopi runs', icon: 'coffee', color: 'violet', words: '' }); eq(g.cats.daily.find(x => x.id === 'd-drinks'), { id: 'd-drinks', on: true, name: 'Kopi runs', color: 'violet' }); // only what differs is stored
+  c.saveCat(g, 'daily', 'd-drinks', { name: 'Drinks', icon: 'coffee', color: 'teal', words: '' }); eq(g.cats.daily.find(x => x.id === 'd-drinks'), { id: 'd-drinks', on: true });
+  c.saveCat(g, 'daily', 'd-gym1', { name: 'Gym', icon: 'dumbbell', color: 'blue', words: 'activesg, anytime fitness' }); eq(names('daily').slice(-2), ['Gym', 'Other']); // new ones go before Other
+  eq([q('anytime fitness 90'), q('ACTIVESG* pool 3'), q('gym 5'), q('fitness 5'), q('lunch 5')], ['d-gym1', 'd-gym1', 'd-gym1', null, 'd-food']);
+  s.daily.tx = [dx(T, 5, 'd-food', { note: 'ActiveSG' }), dx(T, 7, 'd-gym1', { note: 'Yoga' })]; eq([q('activesg 5'), q('yoga 5')], ['d-gym1', 'd-gym1']); // chosen words win over last time
+  g.cats.daily.find(x => x.id === 'd-food').on = false; eq([q('lunch 5'), names('daily').includes('Food'), c.catOf(g, 'd-food').name], [null, false, 'Food']);
+  c.importBank(s, [{ id: 'a', cur: 'SGD', amount: 300, shop: 'ACTIVESG SINGAPORE SG', date: T }, { id: 'b', cur: 'SGD', amount: 400, shop: 'KOUFU SG', date: T }], 1); eq(s.daily.tx.slice(2).map(t => t.cat), ['d-gym1', 'd-other']);
+  c.importBank(s, [{ id: 'c', cur: 'SGD', amount: 300, shop: 'ACTIVESG SALARY SG', date: T, kind: 'in' }], 1); eq([s.daily.tx.pop().cat, q('+5 activesg salary')], ['i-salary', 'i-salary']); // these words are for spending only
+  const kept = c.normaliseState(JSON.parse(JSON.stringify(s))); eq(kept.settings.cats, g.cats); eq(c.clearDaily(kept, T).settings.cats, g.cats);
+  const n = c.dropCat(s, 'daily', 'd-gym1'); eq([n.daily.tx.map(t => t.cat).join(), n.settings.cats.daily.some(x => x.id === 'd-gym1'), s.daily.tx[1].cat], ['d-food,d-other,d-other,d-other', false, 'd-gym1']);
+  c.saveCat(g, 'exchange', 'e-ski1', { name: 'Skiing', icon: 'mountain', words: '', outside: true }); eq([c.defaultInBudget('e-ski1', T, g), c.defaultInBudget('groceries', T, g), c.parseQuick('skiing 40', T, [], { cats: c.allCats(g, 'exchange') }).cat], [false, true, 'e-ski1']);
+  assert.match(c.dailyCsv(s), /Yoga,Gym,0\.07/);
+});
+test('categories in a damaged or older backup are repaired', () => {
+  const s = S(); s.settings.cats = { exchange: 'x', daily: [null, { id: 'd-other', on: false }, { id: 'd-food' }, { id: 'd-food', name: 'Twice' }, { id: 'd-new1', name: '  Pets ', icon: '"><img>', color: 'nope' }, { id: 'd-nameless' }, { id: 'evil"', name: 'x' }, { id: `d-${'a'.repeat(40)}"><img>`, name: 'x' }, { name: 'No id' }] };
+  const l = c.normaliseState(s).settings.cats; eq(l.daily.slice(0, 3), [{ id: 'd-other', on: true }, { id: 'd-food', on: true }, { id: 'd-new1', on: true, name: 'Pets' }]); eq([l.daily.length, l.exchange.length], [DCATS.length + 1, CATS.length]);
+  const { cats, ...old } = S().settings; eq(c.catOf(c.normaliseState(s).settings, 'd-new1').icon, 'tag'); eq(c.normaliseState({ ...S(), settings: old }).settings.cats, cats);
 });
 test('older saves and backups gain an empty everyday tab; clearing one side leaves the other', () => {
   const old = S(); delete old.daily; old.tx = [tx(T, 5)];

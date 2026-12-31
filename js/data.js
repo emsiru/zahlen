@@ -17,16 +17,16 @@ export const CATS = [
 ];
 // Everyday tab: life at home, separate from the exchange. Income ids start with i-.
 export const DCATS = [
-  { id: 'd-transit', name: 'MRT & bus', icon: 'tram-front' },
-  { id: 'd-food', name: 'Food', icon: 'soup' },
-  { id: 'd-drinks', name: 'Drinks', icon: 'coffee' },
-  { id: 'd-groceries', name: 'Groceries', icon: 'shopping-cart' },
-  { id: 'd-ride', name: 'Grab & taxi', icon: 'car-taxi-front' },
-  { id: 'd-shopping', name: 'Shopping', icon: 'shopping-bag' },
-  { id: 'd-fun', name: 'Going out', icon: 'ticket' },
-  { id: 'd-bills', name: 'Bills & subs', icon: 'smartphone' },
-  { id: 'd-health', name: 'Health', icon: 'heart-pulse' },
-  { id: 'd-other', name: 'Other', icon: 'tag' },
+  { id: 'd-transit', name: 'MRT & bus', icon: 'tram-front', color: 'blue' },
+  { id: 'd-food', name: 'Food', icon: 'soup', color: 'orange' },
+  { id: 'd-drinks', name: 'Drinks', icon: 'coffee', color: 'teal' },
+  { id: 'd-groceries', name: 'Groceries', icon: 'shopping-cart', color: 'amber' },
+  { id: 'd-ride', name: 'Grab & taxi', icon: 'car-taxi-front', color: 'pink' },
+  { id: 'd-shopping', name: 'Shopping', icon: 'shopping-bag', color: 'green' },
+  { id: 'd-fun', name: 'Going out', icon: 'ticket', color: 'violet' },
+  { id: 'd-bills', name: 'Bills & subs', icon: 'smartphone', color: 'red' },
+  { id: 'd-health', name: 'Health', icon: 'heart-pulse', color: 'slate' },
+  { id: 'd-other', name: 'Other', icon: 'tag', color: 'grey' },
 ];
 export const ICATS = [
   { id: 'i-salary', name: 'Salary', icon: 'briefcase-business' },
@@ -34,7 +34,10 @@ export const ICATS = [
   { id: 'i-gift', name: 'Gift', icon: 'gift' },
   { id: 'i-other', name: 'Other income', icon: 'plus' },
 ];
-export const catById = id => [...CATS, ...DCATS, ...ICATS].find(c => c.id === id) || CATS[CATS.length - 1];
+// Colours a person can give an everyday category, in an order checked for colour-blind safety. The values are in app.css.
+export const COLORS = Object.entries({ blue: 'Blue', orange: 'Orange', teal: 'Teal', amber: 'Amber', pink: 'Pink', green: 'Green', violet: 'Violet', red: 'Red', slate: 'Slate', grey: 'Grey' });
+// Icons offered for a category, roughly grouped by what they're for.
+export const CAT_ICONS = 'utensils soup sandwich hamburger pizza fish apple croissant cake-slice ice-cream-cone coffee cup-soda beer wine shopping-cart shopping-bag shirt watch gem glasses scissors sparkles tram-front bus car-taxi-front bike fuel plane luggage hotel mountain tree-palm waves dumbbell trophy gamepad-2 dices music headphones clapperboard ticket tv camera palette book-open graduation-cap smartphone house washing-machine wrench heart-pulse pill stethoscope baby dog cat flower-2 gift hand-heart church piggy-bank landmark receipt file-text star tag'.split(' ');
 
 // Normalised keywords (lower case, umlauts flattened). Matched as whole words; a trailing * matches a word start.
 export const KEYWORDS = {

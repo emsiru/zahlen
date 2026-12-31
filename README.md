@@ -3,6 +3,7 @@
 A private, offline expense tracker for a student exchange in Germany, set up for Munich. It runs in any phone browser and can be installed from Safari with **Share → Add to Home Screen**.
 
 - The Everyday tab keeps day-to-day spending and income in S$, separate from the exchange budget, and can add usual MRT and bus fares automatically.
+- Quick buttons, spending categories and the Everyday screen can be changed to suit you.
 - Expenses are stored only in the browser or installed app on that device. There is no account or server.
 - By default, the only outside request is for exchange rates, checked every few hours while the app is open (frankfurter.dev). No expense data is sent.
 - Optionally, payments and income can be read from your bank’s emails by a Google Apps Script you run in your own account. Its link and key stay on the device and out of backups.
