@@ -153,6 +153,16 @@ test('subscriptions: monthly, during the exchange, counted once with the card', 
   eq(c.importBank(s, [p('a', '2027-02-02')], 1).added, 0); eq([d.tx.length, d.tx[0].bank], [1, true]); // card charged late
   eq(c.importBank(s, [p('b', '2027-03-30')], 2).added, 1); eq(c.runSubs(s, '2027-03-31'), 0); eq(d.tx.length, 2); // card charged early
 });
+test('recurring costs: monthly charges found, regular shops ignored', () => {
+  const s = D(), d = s.daily, t = (note, amount, date, cur = 'SGD') => ({ note, amount, date, cur, cat: 'd-other' }), names = () => c.subIdeas(s, '2027-03-20').map(f => f.name);
+  const list = [t('Netflix.com', 1598, '2027-01-15'), t('Netflix.com', 1598, '2027-02-15'), t('Netflix.com', 1598, '2027-03-15'), t('Openai 123X', 2000, '2027-02-10', 'USD'), t('Openai 99Z', 2000, '2027-03-10', 'USD'),
+    t('Singtel', 3000, '2027-02-01'), t('Singtel', 3150, '2027-03-01'), t('Kopitiam', 500, '2027-02-10'), t('Kopitiam', 500, '2027-02-12'), t('Kopitiam', 500, '2027-03-12'), t('Uniqlo', 2000, '2027-02-10'), t('Uniqlo', 9000, '2027-03-10'), t('BUS/MRT', 200, '2027-02-10'), t('BUS/MRT', 200, '2027-03-10')];
+  d.found = c.findRecurring(list); eq(d.found.map(f => [f.name, f.cur, f.times]), [['Netflix.com', 'SGD', 3], ['Openai 99Z', 'USD', 2], ['Singtel', 'SGD', 2]]);
+  d.subs = [{ id: 'n', name: 'Netflix', amount: 1500, cat: 'd-bills', day: 15, last: '2027-03-31' }]; eq(names(), ['Openai 99Z', 'Singtel']);
+  d.notSubs = [d.found[2].key]; eq(names(), ['Openai 99Z']); eq(c.subIdeas(s, '2027-06-01'), []); // stopped long ago
+  d.found = []; d.tx = [t('Gym', 8000, '2027-02-05'), t('Gym', 8000, '2027-03-05')]; eq(names(), ['Gym']); // works without the card
+  d.tx = []; c.runSubs(s, '2027-04-15'); eq(c.importBank(s, [{ id: 'q', cur: 'SGD', amount: 1598, shop: 'NETFLIX.COM SG', date: '2027-04-16' }], 1).added, 0); eq(d.tx.map(x => x.amount), [1598]); // real price wins
+});
 test('auto tracking off: nothing is added, and nothing is filled in later', () => {
   const s = D(), d = s.daily; Object.assign(d.commute, { on: true, fare: 100, trips: 2, last: '2027-01-07' });
   c.setAuto(s, false, '2027-01-08'); eq(c.runCommute(s, '2027-01-08'), 0);

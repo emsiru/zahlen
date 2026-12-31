@@ -1,8 +1,8 @@
 import * as c from './core.js';
-import { CATS, DCATS, ICATS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
+import { CATS, DCATS, ICATS, DAILY_KEYWORDS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.6';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.7';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -196,7 +196,7 @@ function viewDaily() {
   ${savingsCard()}
   <form class="quick" data-form="dquick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “lunch 5.50”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
   <div class="favs" role="group" aria-label="Favourites">${d.favs.map(f => `<button class="pill" data-act="dfav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${day$(f.amount)}</span></button>`).join('')}<button class="pill dim" data-act="dfavs">Edit</button></div>
-  <div class="card">${row('repeat', 'Subscriptions', d.subs.length ? `${day$(c.sum(d.subs, b => b.amount))} a month` : 'Netflix, phone plan and other monthly costs', undefined, 'open', 'subs')}</div>
+  <div class="card">${row('repeat', 'Subscriptions', c.subIdeas(state, today()).length ? `${c.subIdeas(state, today()).length} possible found. Tap to check.` : d.subs.length ? `${day$(c.sum(d.subs, b => b.amount))} a month` : 'Netflix, phone plan and other monthly costs', undefined, 'open', 'subs')}</div>
   <div class="card">${autoRow()}${!d.auto ? '' : row('credit-card', 'Trust card', bankLink() ? bankText() : 'Add your card payments automatically', undefined, 'open', 'bank')}${!d.auto || bankLink() ? '' : row('tram-front', 'MRT & bus auto-log', k.on ? commuteText(k) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
   ${backupNotice()}
   ${monthNav()}
@@ -250,12 +250,12 @@ const SHEETS = {
     <p class="dim note">Real MRT and bus fares replace the auto-log from that date, so it turns off.</p>`;
   },
   subs() {
-    const l = state.daily.subs;
-    return `${head('Subscriptions')}<p class="lead">Added to Everyday on their day each month, even during your exchange and with auto tracking off.</p>${l.length ? `<div class="card">${l.map(b => row(catById(b.cat).icon, b.name, `Monthly on day ${b.day}`, `<b class="num">${day$(b.amount)}</b>`, 'sub', b.id)).join('')}</div>` : ''}<button class="primary" data-act="sub">Add a subscription</button><p class="dim note">If Trust reports the same amount within 3 days, it’s counted once.</p>`;
+    const l = state.daily.subs, ideas = c.subIdeas(state, today());
+    return `${head('Subscriptions')}<p class="lead">Added to Everyday on their day each month, even during your exchange and with auto tracking off.</p>${l.length ? `<div class="card">${l.map(b => row(catById(b.cat).icon, b.name, `Monthly on day ${b.day}`, `<b class="num">${day$(b.amount)}</b>`, 'sub', b.id)).join('')}</div>` : ''}${ideas.length ? `<h3>Possible subscriptions</h3><div class="card">${ideas.map(f => `<div class="row static"><span class="grow"><b>${esc(f.name)}</b><small>${esc(money(f.amount, f.cur))} · charged ${f.times} months running</small></span><button class="pill" data-act="idea" data-id="${esc(f.key)}" aria-label="Add ${esc(f.name)}">Add</button><button class="round" data-act="not-sub" data-id="${esc(f.key)}" aria-label="Dismiss ${esc(f.name)}">${ic('x')}</button></div>`).join('')}</div>` : ''}<button class="primary" data-act="sub">Add a subscription</button>${state.daily.auto && bankLink() ? `<button class="secondary" data-act="find-subs">${ic('search')}Search the last 90 days</button>` : ''}<p class="dim note">If Trust reports the same charge within 3 days, it’s counted once.</p>`;
   },
   sub() {
     const b = ui.arg;
-    return `${head(b.id ? 'Edit subscription' : 'New subscription', 'subs')}<form data-form="sub" class="card pad">${field('Name', inp('name', b.name, 'required maxlength="40" placeholder="Netflix"'))}${field('Amount in S$', amtD('amount', b.amount, 'required'))}${field('Day of the month', inp('day', b.day || +today().slice(8), 'type="number" inputmode="numeric" min="1" max="31" required'))}${field('Category', catSelect(b.cat || 'd-bills', DCATS))}<button class="primary">Save</button></form>
+    return `${head(b.id ? 'Edit subscription' : 'New subscription', 'subs')}<form data-form="sub" class="card pad">${b.hint ? `<p class="dim">${esc(b.hint)}</p>` : ''}${field('Name', inp('name', b.name, 'required maxlength="40" placeholder="Netflix"'))}${field('Amount in S$', amtD('amount', b.amount, 'required'))}${field('Day of the month', inp('day', b.day || +today().slice(8), 'type="number" inputmode="numeric" min="1" max="31" required'))}${field('Category', catSelect(b.cat || 'd-bills', DCATS))}<button class="primary">Save</button></form>
     ${b.id ? `<button class="secondary danger" data-act="del-sub" data-id="${b.id}">${ic('trash-2')}Delete subscription</button><p class="dim note">Past entries are kept.</p>` : ''}`;
   },
   dsettings() {
@@ -502,6 +502,17 @@ const ACT = {
   },
   use: (id, el) => { state.settings.use = id; if (id === 'everyday') state.settings.tab = 'daily'; else ui.tab = state.settings.tab = 'today'; save(); ui.stale = true; pressOnly(el); },
   sub: id => openSheet('sub', state.daily.subs.find(b => b.id === id) || {}),
+  idea: id => {
+    const f = c.subIdeas(state, today()).find(x => x.key === id), s = state.settings, d = state.daily, known = f.cur === d.cur || f.cur === 'EUR' || s.rates[f.cur];
+    openSheet('sub', { name: f.name, amount: f.cur === d.cur ? f.amount : known ? Math.round(c.toEur(f.amount, f.cur, s.rates) * s.rates[d.cur]) : 0, day: +f.last.slice(8), cat: c.guessCat(f.name, d.tx, DAILY_KEYWORDS) || 'd-bills', hint: f.cur === d.cur ? '' : `Charged as ${money(f.amount, f.cur)}. ${known ? 'Check the S$ amount.' : 'Enter roughly what that is in S$.'}` });
+  },
+  'not-sub': id => { state.daily.notSubs.push(id); commit(); },
+  'find-subs': async (_, el) => {
+    el.disabled = true; el.textContent = 'Searching…';
+    const r = await askBank(bankLink(), Date.now() - 90 * 864e5); if (r.ok) { keepFound(r.items); save(); ui.stale = true; }
+    if (ui.sheet === 'subs') drawSheet();
+    const n = c.subIdeas(state, today()).length; toast(!r.ok ? r.message : n ? `${plural(n, 'possible subscription')} found` : 'No new monthly charges found');
+  },
   'del-sub': id => { state.daily.subs = state.daily.subs.filter(b => b.id !== id); openSheet('subs'); commit(); },
   'bank-now': async (_, el) => { el.disabled = true; await syncBank(true); if (el.isConnected) { el.disabled = false; $('#bankstate').textContent = bankText(); } },
   'bank-off': () => { localStorage.removeItem(BANK_KEY); ui.bankError = ''; sheet.close(); commit(); toast('Disconnected. Past entries are kept.'); },
@@ -602,10 +613,10 @@ const FORM = {
     const url = d.url.trim(), key = d.key.trim(), btn = form.querySelector('.primary');
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('That link should start with script.google.com and end in /exec');
     btn.disabled = true; btn.textContent = 'Connecting…';
-    const r = await askBank({ url, key }, Date.parse(`${d.from}T00:00`));
+    const r = await askBank({ url, key }, Date.now() - 90 * 864e5); // the full 90 days, to spot subscriptions
     if (!r.ok) { btn.disabled = false; btn.textContent = 'Connect'; return toast(r.message); }
-    localStorage.setItem(BANK_KEY, JSON.stringify({ url, key })); c.startBank(state, d.from); ui.bankError = '';
-    const n = c.importBank(state, r.items, Date.now()); if (ui.sheet === 'bank') sheet.close(); commit(); toast(`Connected. ${bankSummary(n)}`);
+    localStorage.setItem(BANK_KEY, JSON.stringify({ url, key })); keepFound(r.items); c.startBank(state, d.from); ui.bankError = '';
+    const n = c.importBank(state, r.items, Date.now()); if (ui.sheet === 'bank') sheet.close(); commit(); const k = c.subIdeas(state, today()).length; toast(`Connected. ${bankSummary(n)}${k ? ` ${plural(k, 'possible subscription')} found.` : ''}`);
   },
   sub: d => {
     const amount = amountOf(d, 'amount'), b = ui.arg; if (!amount) return toast('Enter an amount');
@@ -751,6 +762,7 @@ async function askBank({ url, key }, since) {
     return { message: j.error === 'key' ? 'The private key doesn’t match' : 'Your script couldn’t read your emails' };
   } catch { return { message: 'Couldn’t reach your script. Check the link and that access is set to Anyone.' }; }
 }
+const keepFound = items => { state.daily.found = c.findRecurring(items.map(p => ({ ...p, note: c.shopName(p.shop) }))); };
 let bankBusy = false;
 async function syncBank(force) {
   const link = bankLink(), b = state.daily.bank, age = Date.now() - b.last;

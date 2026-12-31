@@ -24,7 +24,7 @@ export function freshState() {
     daily: {
       cur: 'SGD', budget: 0, opening: 0, tx: [],
       commute: { on: false, fare: 0, trips: 2, days: [1, 2, 3, 4, 5], last: '' },
-      auto: true, subs: [],
+      auto: true, subs: [], found: [], notSubs: [],
       bank: { from: '', last: 0, seen: [] }, // card payments; the link and key are stored apart, so backups never hold them
       favs: [{ id: 'd1', note: 'Kopi', amount: 150, cat: 'd-drinks' }, { id: 'd2', note: 'Lunch', amount: 500, cat: 'd-food' }],
     },
@@ -47,7 +47,7 @@ export function normaliseState(raw) {
   for (const k of ['bills', 'trips', 'people', 'settlements', 'cash', 'favs']) if (!Array.isArray(s[k])) s[k] = [];
   s.daily = { ...f.daily, ...raw.daily, commute: { ...f.daily.commute, ...raw.daily?.commute }, bank: { ...f.daily.bank, ...raw.daily?.bank } };
   if (!Array.isArray(s.daily.bank.seen)) s.daily.bank.seen = [];
-  for (const k of ['tx', 'favs', 'subs']) if (!Array.isArray(s.daily[k])) s.daily[k] = [];
+  for (const k of ['tx', 'favs', 'subs', 'found', 'notSubs']) if (!Array.isArray(s.daily[k])) s.daily[k] = [];
   if (![...s.tx, ...s.daily.tx].every(t => t && Number.isFinite(t.amount) && /^\d{4}-\d\d-\d\d$/.test(t.date))) throw new Error('This backup contains damaged entries.');
   return s;
 }
@@ -275,6 +275,10 @@ export function shopName(raw) {
   return /^BUS\/MRT/i.test(s) ? 'BUS/MRT' : s.toLowerCase().replace(/(^|[\s\-(&@])\p{L}/gu, m => m.toUpperCase());
 }
 const near = (a, b) => Math.abs(daysBetween(a, b)) <= 3; // cards are often charged a day or two late
+const plainName = s => norm(s).split(/\s+/).filter(w => !/\d/.test(w)).join(' ') || norm(s); // drops order numbers
+const sameName = (a, b) => { const [x, y] = [plainName(a || ''), plainName(b || '')].sort((p, q) => p.length - q.length); return x.length > 2 && y.includes(x); };
+const close = (a, b) => Math.abs(a - b) <= Math.max(a, b) * .1;
+const isCharge = (name, amount, note, paid) => amount === paid || (sameName(name, note) && close(amount, paid)); // bills can vary a little
 // Adds card payments not seen before. A matching entry typed in by hand is linked instead of repeated.
 export function importBank(state, items, now) {
   const { daily: d, settings: s } = state, { bank: b, tx } = d, seen = new Set(b.seen), out = { added: 0, foreign: 0 };
@@ -287,8 +291,8 @@ export function importBank(state, items, now) {
     if ((away && p.cur !== d.cur) || (p.cur !== 'EUR' && !s.rates[p.cur])) // spending abroad belongs to the exchange, not here
       { out.foreign++; continue; }
     const amount = p.cur === d.cur ? p.amount : Math.round(toEur(p.amount, p.cur, s.rates) * s.rates[d.cur]);
-    const same = tx.find(t => !t.bank && !t.auto && !isIncome(t) && t.amount === amount && (t.date === p.date || (t.sub && near(t.date, p.date))));
-    if (same) { same.bank = true; continue; }
+    const same = tx.find(t => !t.bank && !t.auto && !isIncome(t) && ((t.date === p.date && t.amount === amount) || (t.sub && near(t.date, p.date) && isCharge(t.note, t.amount, note, amount))));
+    if (same) { same.bank = true; same.amount = amount; continue; }
     tx.push({ id: `bank-${p.id}`, at: now + out.added, date: p.date, amount, note, cat: guessCat(note, tx, DAILY_KEYWORDS) || 'd-other', bank: true }); out.added++;
   }
   b.seen = [...seen].slice(-1000); b.last = now;
@@ -302,13 +306,34 @@ export function runSubs(state, today) {
     for (let ym = monthOf(last); ym <= monthOf(today); ym = shiftMonth(ym, 1)) {
       const end = monthEnd(ym), raw = `${ym}-${String(b.day).padStart(2, '0')}`, date = raw > end ? end : raw, id = `sub-${b.id}-${date}`;
       if (date <= last || date > today || tx.some(t => t.id === id)) continue;
-      const paid = tx.find(t => t.bank && !t.sub && t.amount === b.amount && near(t.date, date));
+      const paid = tx.find(t => t.bank && !t.sub && near(t.date, date) && isCharge(b.name, b.amount, t.note, t.amount));
       if (paid) { paid.sub = b.id; continue; }
       tx.push({ id, at: 0, date, amount: b.amount, cat: b.cat, note: b.name, sub: b.id }); n++;
     }
     b.last = today;
   }
   return n;
+}
+// Finds charges from one shop, at a similar price, about a month apart every time. A regular lunch spot doesn't qualify.
+export function findRecurring(list) {
+  const shops = Object.groupBy(list.filter(t => t.note && t.note !== 'BUS/MRT'), t => `${plainName(t.note)}|${t.cur}`), out = [];
+  for (const [shop, all] of Object.entries(shops)) {
+    let rest = all.sort((a, b) => a.date < b.date ? 1 : -1);
+    while (rest.length > 1) {
+      const t = rest[0], same = rest.filter(x => close(x.amount, t.amount)); rest = rest.filter(x => !same.includes(x));
+      if (same.length > 1 && same.every((x, i) => { const gap = i ? daysBetween(x.date, same[i - 1].date) : 30; return gap >= 26 && gap <= 35; }))
+        out.push({ key: `${shop}|${t.amount}`, name: t.note, cur: t.cur, amount: t.amount, last: t.date, times: same.length });
+    }
+  }
+  return out;
+}
+// Possible subscriptions: from the last search of card emails, plus what's logged here.
+export function subIdeas(state, today) {
+  const d = state.daily, seen = new Set(d.notSubs), own = d.tx.filter(t => !t.auto && !t.sub && !isIncome(t)).map(t => ({ ...t, cur: d.cur }));
+  return [...findRecurring(own), ...d.found].filter(f => {
+    if (seen.has(f.key) || daysBetween(f.last, today) > 40 || d.subs.some(b => sameName(b.name, f.name) || (f.cur === d.cur && b.amount === f.amount))) return false;
+    return seen.add(f.key);
+  });
 }
 // Nothing is filled in for the time it was off.
 export function setAuto(state, on, today) {
