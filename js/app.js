@@ -2,7 +2,7 @@ import * as c from './core.js';
 import { CATS, DCATS, ICATS, DAILY_KEYWORDS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.7';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.8';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -98,18 +98,17 @@ function closureCard() {
 function viewToday() {
   const t = today(), list = state.tx.filter(x => x.date === t).sort(latest);
   const bills = c.dueBills(state, `${c.monthOf(t)}-01`, c.addDays(t, 7));
-  const s = state.settings, pf = PFAND.reduce((n, p) => n + p.value * state.pfand[p.id], 0);
+  const s = state.settings;
   return `<header class="top"><div><small>${dt(t, { weekday: 'long', day: 'numeric', month: 'long' })}</small><h1>${s.city ? esc(s.city) : 'Today'}</h1></div><button class="round" data-act="open" data-id="settings" aria-label="Settings">${ic('settings')}</button></header>
   ${hero()}
   ${savingsRow()}
   <form class="quick" data-form="quick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “rewe 23,40”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
-  <div class="favs" role="group" aria-label="Favourites">${state.favs.map(f => `<button class="pill" data-act="fav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${eur(f.amount)}</span></button>`).join('')}<button class="pill dim" data-act="open" data-id="favs">Edit</button></div>
+  ${state.favs.length ? `<div class="favs" role="group" aria-label="Favourites">${state.favs.map(f => `<button class="pill" data-act="fav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${eur(f.amount)}</span></button>`).join('')}</div>` : ''}
   ${closureCard()}
-  ${backupNotice()}
   ${bills.length ? `<h2 class="h">Bills due</h2><div class="card">${bills.map(({ bill: b, due }) => `<div class="row static"><span class="chip-ic">${ic(catById(b.cat).icon)}</span><span class="grow"><b>${esc(b.name)}</b><small>${due < t ? 'Was due ' : 'Due '}${dayName(due).replace(/^(Today|Tomorrow|Yesterday)$/, m => m.toLowerCase())} · ${eur(b.amount)}</small></span><button class="pill" data-act="pay" data-id="${b.id}" data-due="${due}">Paid</button></div>`).join('')}</div>` : ''}
   <h2 class="h">Today’s expenses</h2>
   <div class="card">${list.length ? list.map(txRow).join('') : empty('receipt-text', 'Nothing logged today', 'Tap + or a favourite to add an expense.')}</div>
-  ${pf ? `<button class="notice" data-act="open" data-id="pfand">${ic('milk')}<span><b>${eur(pf)} in Pfand to claim</b><small>Return your bottles at any supermarket machine.</small></span></button>` : ''}`;
+  ${backupNotice()}`;
 }
 
 /* ---------- Activity ---------- */
@@ -175,6 +174,15 @@ const dailyRow = t => row(catById(t.cat).icon, t.note || catById(t.cat).name, [t
 const autoRow = () => `<button class="row" role="switch" aria-checked="${state.daily.auto}" data-act="auto"><span class="chip-ic">${ic('sun')}</span><span class="grow"><b>Auto tracking</b><small>Card payments and MRT &amp; bus fares</small></span><i class="switch"></i></button>`;
 const useSeg = () => `<div class="seg" role="group" aria-label="App mode">${[['exchange', 'Exchange'], ['everyday', 'Everyday']].map(([id, n]) => `<button data-act="use" data-id="${id}" aria-pressed="${state.settings.use === id}">${n}</button>`).join('')}</div>`;
 const usePanel = () => `<div class="card pad"><b>App mode</b>${useSeg()}<p class="dim small">Exchange shows everything. Everyday shows only your day-to-day money. Both keep tracking subscriptions, and nothing is deleted when you switch.</p></div>`;
+const subsText = () => { const n = c.subIdeas(state, today()).length, l = state.daily.subs; return n ? `${n} possible found. Tap to check.` : l.length ? `${day$(c.sum(l, b => b.amount))} a month` : 'Netflix, phone plan and other monthly costs'; };
+// One line for everything that logs by itself; anything needing attention comes first.
+const autoText = () => {
+  const d = state.daily, n = c.subIdeas(state, today()).length;
+  if (d.auto && bankLink() && ui.bankError) return ui.bankError;
+  if (n) return `${plural(n, 'possible subscription')} found`;
+  const on = [d.subs.length && plural(d.subs.length, 'subscription'), d.auto && bankLink() && 'Trust card', d.auto && !bankLink() && d.commute.on && 'MRT & bus'].filter(Boolean);
+  return on.length ? on.join(' · ') : 'Subscriptions, card payments, MRT & bus';
+};
 const bankLink = () => { try { return JSON.parse(localStorage.getItem(BANK_KEY)); } catch { return null; } };
 const bankText = () => { const at = state.daily.bank.last; return ui.bankError || (at ? `Checked ${dayName(c.iso(new Date(at))).replace(/^(Today|Yesterday)$/, m => m.toLowerCase())} at ${new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet'); };
 // Shown on Today until the exchange starts.
@@ -185,24 +193,20 @@ function savingsRow() {
 function savingsCard() {
   const v = c.tripSavings(state), m = state.settings.months;
   if (!v.started) return `<div class="card">${empty('piggy-bank', 'See what you can save for your trip', 'Add your income. Your spending here is taken off, and what’s left is shown in euros too.', '<button class="pill solid" data-act="add-income">Add income</button>')}</div>`;
-  return `<div class="card pad"><p class="dim">${v.total < 0 ? 'You’ve spent more than you have by' : 'Saved for your trip'}</p><p class="stat num">${day$(Math.abs(v.total))}</p>
-    ${v.total > 0 ? `<p>≈ <b class="num">${eur0(v.eur)}</b>, or about <b class="num">${eur0(v.perMonth)}</b> extra a month for ${plural(m, 'month')}.</p>` : ''}
-    <p class="dim small">${v.opening ? `${day$(v.opening)} savings + ` : ''}${day$(v.income)} income − ${day$(v.spent)} spent</p>
-    <div><button class="pill" data-act="add-income">${ic('plus')}Add income</button></div></div>`;
+  return `<div class="card pad"><div class="lift"><p class="dim">${v.total < 0 ? 'You’ve spent more than you have by' : 'Saved for your trip'}</p><button class="pill" data-act="add-income">${ic('plus')}Income</button></div><p class="stat num">${day$(Math.abs(v.total))}</p>
+    ${v.total > 0 ? `<p class="dim">≈ <b class="num">${eur0(v.eur)}</b>, or <b class="num">${eur0(v.perMonth)}</b> extra a month</p>` : ''}</div>`;
 }
 function viewDaily() {
   const d = state.daily, m = c.dailyStats(state, ui.month), k = d.commute, cats = c.byCategory(m.tx.filter(t => !c.isIncome(t))), max = cats[0]?.[1] || 1;
   return `<header class="top"><div><small>${state.settings.use === 'everyday' ? dt(today(), { weekday: 'long', day: 'numeric', month: 'long' }) : 'Separate from your exchange'}</small><h1>Everyday</h1></div><button class="round" data-act="open" data-id="dsettings" aria-label="Everyday settings">${ic('settings')}</button></header>
   ${savingsCard()}
   <form class="quick" data-form="dquick"><input name="q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-label="Quick add" placeholder="Try “lunch 5.50”"><button class="round solid" aria-label="Add from text">${ic('check')}</button></form>
-  <div class="favs" role="group" aria-label="Favourites">${d.favs.map(f => `<button class="pill" data-act="dfav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${day$(f.amount)}</span></button>`).join('')}<button class="pill dim" data-act="dfavs">Edit</button></div>
-  <div class="card">${row('repeat', 'Subscriptions', c.subIdeas(state, today()).length ? `${c.subIdeas(state, today()).length} possible found. Tap to check.` : d.subs.length ? `${day$(c.sum(d.subs, b => b.amount))} a month` : 'Netflix, phone plan and other monthly costs', undefined, 'open', 'subs')}</div>
-  <div class="card">${autoRow()}${!d.auto ? '' : row('credit-card', 'Trust card', bankLink() ? bankText() : 'Add your card payments automatically', undefined, 'open', 'bank')}${!d.auto || bankLink() ? '' : row('tram-front', 'MRT & bus auto-log', k.on ? commuteText(k) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
-  ${backupNotice()}
-  ${monthNav()}
-  <div class="card pad"><dl class="trio"><div><dt>Income</dt><dd class="num">${day$(m.income)}</dd></div><div><dt>Spent</dt><dd class="num">${day$(m.spent)}</dd></div><div><dt>Left over</dt><dd class="num">${day$(m.left)}</dd></div></dl>${d.budget ? meter(m.spent, d.budget, day$) : ''}</div>
-  ${cats.length ? `<h2 class="h">By category</h2><div class="card bars">${cats.map(([id, v]) => `<div class="bar">${ic(catById(id).icon)}<span class="grow"><span class="split"><span>${catById(id).name}</span><b class="num">${day$(v)}</b></span><i style="width:${Math.max(1, v / max * 100)}%"></i></span></div>`).join('')}</div>` : ''}
-  ${m.tx.length ? byDay([...m.tx].sort(latest), dailyRow, ts => { const n = c.sum(ts.filter(t => !c.isIncome(t))); return n ? day$(n) : ''; }) : `<div class="card">${empty('wallet', 'Nothing logged this month', 'Tap + or a favourite to add everyday spending.')}</div>`}`;
+  ${d.favs.length ? `<div class="favs" role="group" aria-label="Favourites">${d.favs.map(f => `<button class="pill" data-act="dfav" data-id="${f.id}">${ic(catById(f.cat).icon)}${esc(f.note)} <span class="num dim">${day$(f.amount)}</span></button>`).join('')}</div>` : ''}
+  <div class="card">${row('repeat', 'Automatic', autoText(), undefined, 'open', 'auto')}</div>
+  <div class="card pad monthcard">${monthNav()}<dl class="trio"><div><dt>Income</dt><dd class="num">${day$(m.income)}</dd></div><div><dt>Spent</dt><dd class="num">${day$(m.spent)}</dd></div><div><dt>Left over</dt><dd class="num">${day$(m.left)}</dd></div></dl>${d.budget ? meter(m.spent, d.budget, day$) : ''}</div>
+  ${cats.length ? `<h2 class="h">By category</h2><div class="card bars">${(ui.allCats ? cats : cats.slice(0, 3)).map(([id, v]) => `<div class="bar">${ic(catById(id).icon)}<span class="grow"><span class="split"><span>${catById(id).name}</span><b class="num">${day$(v)}</b></span><i style="width:${Math.max(1, v / max * 100)}%"></i></span></div>`).join('')}${cats.length > 3 ? `<button class="more" data-act="all-cats" aria-expanded="${!!ui.allCats}">${ui.allCats ? 'Show fewer' : `Show all ${cats.length}`}</button>` : ''}</div>` : ''}
+  ${m.tx.length ? byDay([...m.tx].sort(latest), dailyRow, ts => { const n = c.sum(ts.filter(t => !c.isIncome(t))); return n ? day$(n) : ''; }) : `<div class="card">${empty('wallet', 'Nothing logged this month', 'Tap + or a favourite to add everyday spending.')}</div>`}
+  ${backupNotice()}`;
 }
 
 /* ---------- sheets ---------- */
@@ -238,20 +242,26 @@ const SHEETS = {
   },
   commute() {
     const k = state.daily.commute;
-    return `${head('MRT & bus auto-log')}<p class="lead">Adds your usual fares on the days you travel, even if you don’t open the app for a while. Zahlen can’t see your bank or SimplyGo, so correct or delete an entry when your day was different.</p>
+    return `${head('MRT & bus auto-log', 'auto')}<p class="lead">Adds your usual fares on the days you travel, even if you don’t open the app for a while. Zahlen can’t see your bank or SimplyGo, so correct or delete an entry when your day was different.</p>
     <form data-form="commute" class="card pad">${field('Usual fare for one trip', amtD('fare', k.fare, 'required'))}${field('Trips a day', inp('trips', k.trips, 'type="number" inputmode="numeric" min="1" max="20" required'))}
     <fieldset><legend>Travel days</legend><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" name="d${d}" ${k.days.includes(d) ? 'checked' : ''}>${DAYS[d]}</label>`).join('')}</div></fieldset>
     <button class="primary">${k.on ? 'Save changes' : 'Turn on'}</button></form>${k.on ? '<button class="secondary" data-act="commute-off">Turn off</button>' : ''}<p class="dim note">It pauses by itself during your exchange dates.</p>`;
   },
   bank() {
-    if (bankLink()) return `${head('Trust card')}<div class="card pad"><b>Connected</b><p class="dim" id="bankstate">${esc(bankText())}</p><p class="dim">New card payments are added when you open Zahlen. PayNow, transfers and refunds aren’t included.</p><button class="primary" data-act="bank-now">Check now</button></div><button class="secondary danger" data-act="bank-off">Disconnect</button><p class="dim note">During your exchange, S$ payments such as subscriptions are still added. Log payments in other currencies yourself. A payment you delete stays deleted.</p>`;
-    return `${head('Trust card')}<p class="lead">Adds card payments from Trust’s emails, using a private script in your own Google account.</p>
+    if (bankLink()) return `${head('Trust card', 'auto')}<div class="card pad"><b>Connected</b><p class="dim" id="bankstate">${esc(bankText())}</p><p class="dim">New card payments are added when you open Zahlen. PayNow, transfers and refunds aren’t included.</p><button class="primary" data-act="bank-now">Check now</button></div><button class="secondary danger" data-act="bank-off">Disconnect</button><p class="dim note">During your exchange, S$ payments such as subscriptions are still added. Log payments in other currencies yourself. A payment you delete stays deleted.</p>`;
+    return `${head('Trust card', 'auto')}<p class="lead">Adds card payments from Trust’s emails, using a private script in your own Google account.</p>
     <form data-form="bank" class="card pad">${field('Script link', inp('url', '', 'type="url" required autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/…/exec"'))}${field('Private key', inp('key', '', 'type="password" required autocomplete="off"'), 'Kept only on this phone, and left out of backups.')}${field('Add payments from', inp('from', today(), `type="date" required max="${today()}"`), 'Up to 90 days back.')}<button class="primary">Connect</button></form>
     <p class="dim note">Real MRT and bus fares replace the auto-log from that date, so it turns off.</p>`;
   },
+  auto() {
+    const d = state.daily;
+    return `${head('Automatic')}<div class="card">${row('repeat', 'Subscriptions', subsText(), undefined, 'open', 'subs')}</div>
+    <div class="card">${autoRow()}${!d.auto ? '' : row('credit-card', 'Trust card', bankLink() ? bankText() : 'Add your card payments automatically', undefined, 'open', 'bank')}${!d.auto || bankLink() ? '' : row('tram-front', 'MRT & bus auto-log', d.commute.on ? commuteText(d.commute) : 'Add your usual journeys automatically', undefined, 'open', 'commute')}</div>
+    <p class="dim note">With auto tracking off, Zahlen works as normal and still adds your subscriptions.</p>`;
+  },
   subs() {
     const l = state.daily.subs, ideas = c.subIdeas(state, today());
-    return `${head('Subscriptions')}<p class="lead">Added to Everyday on their day each month, even during your exchange and with auto tracking off.</p>${l.length ? `<div class="card">${l.map(b => row(catById(b.cat).icon, b.name, `Monthly on day ${b.day}`, `<b class="num">${day$(b.amount)}</b>`, 'sub', b.id)).join('')}</div>` : ''}${ideas.length ? `<h3>Possible subscriptions</h3><div class="card">${ideas.map(f => `<div class="row static"><span class="grow"><b>${esc(f.name)}</b><small>${esc(money(f.amount, f.cur))} · charged ${f.times} months running</small></span><button class="pill" data-act="idea" data-id="${esc(f.key)}" aria-label="Add ${esc(f.name)}">Add</button><button class="round" data-act="not-sub" data-id="${esc(f.key)}" aria-label="Dismiss ${esc(f.name)}">${ic('x')}</button></div>`).join('')}</div>` : ''}<button class="primary" data-act="sub">Add a subscription</button>${state.daily.auto && bankLink() ? `<button class="secondary" data-act="find-subs">${ic('search')}Search the last 90 days</button>` : ''}<p class="dim note">If Trust reports the same charge within 3 days, it’s counted once.</p>`;
+    return `${head('Subscriptions', 'auto')}<p class="lead">Added to Everyday on their day each month, even during your exchange and with auto tracking off.</p>${l.length ? `<div class="card">${l.map(b => row(catById(b.cat).icon, b.name, `Monthly on day ${b.day}`, `<b class="num">${day$(b.amount)}</b>`, 'sub', b.id)).join('')}</div>` : ''}${ideas.length ? `<h3>Possible subscriptions</h3><div class="card">${ideas.map(f => `<div class="row static"><span class="grow"><b>${esc(f.name)}</b><small>${esc(money(f.amount, f.cur))} · charged ${f.times} months running</small></span><button class="pill" data-act="idea" data-id="${esc(f.key)}" aria-label="Add ${esc(f.name)}">Add</button><button class="round" data-act="not-sub" data-id="${esc(f.key)}" aria-label="Dismiss ${esc(f.name)}">${ic('x')}</button></div>`).join('')}</div>` : ''}<button class="primary" data-act="sub">Add a subscription</button>${state.daily.auto && bankLink() ? `<button class="secondary" data-act="find-subs">${ic('search')}Search the last 90 days</button>` : ''}<p class="dim note">If Trust reports the same charge within 3 days, it’s counted once.</p>`;
   },
   sub() {
     const b = ui.arg;
@@ -260,8 +270,8 @@ const SHEETS = {
   },
   dsettings() {
     const d = state.daily;
-    return `${head('Everyday settings')}${usePanel()}<div class="card">${autoRow()}</div><form data-form="dsettings" class="card pad">${field('Savings you already have for the trip', amtD('opening', d.opening), 'Optional. Added to what you save from here.')}${field('Monthly spending limit', amtD('budget', d.budget), 'Optional. Shows how much of it you’ve used.')}<button class="primary">Save</button></form>
-    <div class="card">${row('star', 'Favourites', plural(d.favs.length, 'shortcut'), undefined, 'dfavs')}${row('file-text', 'Export to spreadsheet', 'Everyday income and expenses', undefined, 'dcsv')}${row('settings', 'App settings', 'Colours, backup, reset', undefined, 'open', 'settings')}</div>`;
+    return `${head('Everyday settings')}${usePanel()}<form data-form="dsettings" class="card pad">${field('Savings you already have for the trip', amtD('opening', d.opening), 'Optional. Added to what you save from here.')}${field('Monthly spending limit', amtD('budget', d.budget), 'Optional. Shows how much of it you’ve used.')}<button class="primary">Save</button></form>
+    <div class="card">${row('repeat', 'Automatic', autoText(), undefined, 'open', 'auto')}${row('star', 'Favourites', plural(d.favs.length, 'shortcut'), undefined, 'dfavs')}${row('file-text', 'Export to spreadsheet', 'Everyday income and expenses', undefined, 'dcsv')}${row('settings', 'App settings', 'Colours, backup, reset', undefined, 'open', 'settings')}</div>`;
   },
   add() {
     const a = ui.add, s = state.settings, cents = c.parseAmount(a.str) || 0, e = c.toEur(cents, a.cur, s.rates), budget = a.budget ?? c.defaultInBudget(a.cat || 'other', a.date, s);
@@ -345,6 +355,7 @@ const SHEETS = {
     <div class="seg" role="group" aria-label="Light or dark">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([id, n]) => `<button data-act="mode" data-id="${id}" aria-pressed="${s.mode === id}">${n}</button>`).join('')}</div></div>
     <form data-form="settings" class="card pad">${setupFields()}${field('Home currency', `<select name="home">${TRAVEL_CURS.slice(1).map(k => `<option ${k === s.home ? 'selected' : ''}>${k}</option>`).join('')}</select>`)}
     <div class="field"><label for="rate"><span>${s.home} for €1</span></label><div class="inline"><input id="rate" name="rate" value="${s.rates[s.home]}" inputmode="decimal" aria-describedby="ratenote"><button type="button" class="pill" data-act="rate-now">Update now</button></div><small id="ratenote">${rateNote()}</small></div><button class="primary">Save settings</button></form>
+    <div class="card">${row('star', 'Favourites', plural(state.favs.length, 'shortcut'), undefined, 'open', 'favs')}</div>
     <h3>Your data</h3><div class="card">${row('download', 'Back up', s.lastBackup ? `Last saved ${dayName(s.lastBackup)}` : 'Not backed up yet', undefined, 'backup')}${row('upload', 'Restore a backup', 'Replaces what’s on this phone', undefined, 'restore')}${row('file-text', 'Export exchange expenses', 'CSV for Excel or Numbers', undefined, 'csv')}${row('file-text', 'Export everyday entries', 'CSV for Excel or Numbers', undefined, 'dcsv')}</div>
     <button class="secondary danger" data-act="open" data-id="reset">${ic('trash-2')}Reset</button><p class="dim note">Zahlen ${VERSION}. Expenses stay on this phone. The app goes online only to update itself and fetch exchange rates${bankLink() ? ', and to fetch your card payments from your own script' : ''}.</p>`;
   },
@@ -491,14 +502,15 @@ const ACT = {
   'edit-daily': id => { const t = state.daily.tx.find(x => x.id === id); if (t) startDaily({ id, str: (t.amount / 100).toFixed(2), cat: t.cat, note: t.note, date: t.date, income: c.isIncome(t) }); },
   'add-income': () => startDaily({ income: true }),
   'add-type': id => { const income = id === 'in'; if (income !== ui.add.income) Object.assign(ui.add, { income, cat: '' }); drawSheet(); },
+  'all-cats': () => { ui.allCats = !ui.allCats; render(); main.querySelector('[data-act=all-cats]').focus(); },
   'go-daily': () => showTab('daily'),
   dfav: id => { const f = state.daily.favs.find(x => x.id === id); addDaily({ date: today(), amount: f.amount, cat: f.cat, note: f.note }); },
   dfavs: () => openSheet('favs', 'daily'),
   dcsv: () => shareFile(`zahlen-everyday-${today()}.csv`, '\ufeff' + c.dailyCsv(state), 'text/csv'),
   auto: (_, el) => {
     const on = !state.daily.auto; c.setAuto(state, on, today()); syncCommute(); save();
-    if (ui.sheet) { el.setAttribute('aria-checked', on); ui.stale = true; } else { render(); main.querySelector('[data-act=auto]').focus(); }
-    toast(on ? 'Auto tracking is on, starting today' : 'Auto tracking is off. Past entries are kept.'); if (on) syncBank();
+    drawSheet(); ui.stale = true; sheet.querySelector('[data-act=auto]').focus();
+    toast(on ? 'Auto tracking is on, starting today' : 'Auto tracking is off. Past entries are kept.'); if (on) syncBank().then(() => { if (ui.sheet === 'auto') drawSheet(); });
   },
   use: (id, el) => { state.settings.use = id; if (id === 'everyday') state.settings.tab = 'daily'; else ui.tab = state.settings.tab = 'today'; save(); ui.stale = true; pressOnly(el); },
   sub: id => openSheet('sub', state.daily.subs.find(b => b.id === id) || {}),

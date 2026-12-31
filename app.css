@@ -91,6 +91,10 @@ h3, h2.h { font-size: 1.05rem; margin: .5rem .25rem -.3rem; } h3 .num, .h .num {
 nav button { flex: 1; min-width: 0; min-height: 52px; border-radius: 99px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 11px; font-weight: 600; padding: 0; } nav button .ic { width: 22px; height: 22px; } nav [aria-current] { background: var(--track); color: var(--brand); }
 #new { width: 60px; height: 60px; border-radius: 50%; background: var(--brand); color: var(--on-brand); display: grid; place-items: center; box-shadow: var(--shadow); flex: none; } #new .ic { width: 28px; height: 28px; }
 
+/* Quick add and favourites read as one block */
+.quick + .favs { margin-top: -.3rem; } .lift { display: flex; justify-content: space-between; align-items: center; gap: .75rem; } .more { min-height: 44px; width: 100%; color: var(--brand); font-weight: 600; font-size: .92rem; }
+.monthcard .month .round { background: var(--fill); }
+
 /* Five tabs on narrow phones, or with Display Zoom on */
 @media (max-width: 359px) { .dock { padding-inline: .5rem; gap: .4rem; } nav button { font-size: 10px; } #new { width: 54px; height: 54px; } }
 
