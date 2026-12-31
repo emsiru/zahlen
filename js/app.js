@@ -2,7 +2,7 @@ import * as c from './core.js';
 import { CATS, DCATS, ICATS, DAILY_KEYWORDS, catById, STATES, THEMES, BILL_PRESETS, CHECKLIST, PFAND, TRAVEL_CURS } from './data.js';
 import { ICONS } from './icons.js';
 
-const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '1.9';
+const KEY = 'zahlen.v1', OLD_KEY = 'pfennig.v1', BANK_KEY = 'zahlen.bank', VERSION = '2.0';
 const $ = s => document.querySelector(s);
 const main = $('#main'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
@@ -222,7 +222,7 @@ function donut(cats, total) {
   const parts = DCATS.filter(k => by[k.id]).map(k => {
     const turn = by[k.id] / total * 2 * Math.PI, gap = cats.length > 1 ? Math.min(.05, turn * .4) : 0, a = at + gap / 2, b = at + turn - gap / 2; at += turn;
     const attrs = `class="k-${k.id} ${on && on !== k.id ? 'off' : ''}" data-act="slice" data-id="${k.id}"`;
-    return cats.length === 1 ? `<circle cx="50" cy="50" r="${R}" ${attrs}/>` : `<path d="M${pt(a)}A${R} ${R} 0 ${b - a > Math.PI ? 1 : 0} 1 ${pt(b)}" ${attrs}/>`;
+    return cats.length === 1 ? `<circle cx="50" cy="50" r="${R}" ${attrs}/>` : `<path pathLength="1" d="M${pt(a)}A${R} ${R} 0 ${b - a > Math.PI ? 1 : 0} 1 ${pt(b)}" ${attrs}/>`;
   }).join('');
   return `<div class="donut"><svg viewBox="0 0 100 100" role="img" aria-label="Spending by category. The figures are listed below.">${parts}</svg><div aria-live="polite"><small>${on ? catById(on).name : 'Spent'}</small><b class="num">${day$(on ? by[on] : total)}</b>${on ? `<small>${pct(by[on], total)}</small>` : ''}</div></div>`;
 }
@@ -433,8 +433,20 @@ function setupFields() {
 /* ---------- render ---------- */
 const VIEWS = { today: viewToday, activity: viewActivity, insights: viewInsights, germany: viewGermany, daily: viewDaily }, DAILY_VIEWS = { activity: viewDailyActivity, insights: viewDailyInsights };
 const onDaily = () => everyday() || ui.tab === 'daily';
+// Short movements that CSS can't start by itself. Skipped when the phone is set to reduce motion.
+function move(el, frames, ms = 450, o = {}) {
+  if (!el?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const easing = getComputedStyle(document.documentElement).getPropertyValue('--soft').trim();
+  try { el.animate(frames, { duration: ms, easing, ...o }); } catch { el.animate(frames, { duration: ms, easing: 'ease-out', ...o }); }
+}
+// Slides the glass lens behind the current tab, stretching a little on the way.
+function placeLens(glide) {
+  const lens = $('.lens'), b = $('nav [aria-current]'), to = `${b.offsetLeft}px`, moved = lens.style.translate && lens.style.translate !== to;
+  lens.classList.toggle('go', !!glide); lens.style.width = `${b.offsetWidth}px`; lens.style.translate = to;
+  if (glide && moved) move(lens, { scale: ['1', '1.1 1.12', '1'] }, 480, { easing: 'ease-in-out' });
+}
 function render() {
-  ui.stale = false;
+  ui.stale = false; if (ui.enter) main.dataset.enter = ui.enter; else delete main.dataset.enter;
   document.documentElement.dataset.use = state.settings.use;
   const nav = $('nav'), dailyTab = $('nav [data-tab=daily]');
   for (const t of ['today', 'germany']) $(`nav [data-tab=${t}]`).hidden = everyday();
@@ -442,10 +454,12 @@ function render() {
   if (everyday() && /^(today|germany)$/.test(ui.tab)) ui.tab = 'daily';
   main.innerHTML = (everyday() && DAILY_VIEWS[ui.tab] || VIEWS[ui.tab])();
   document.querySelectorAll('nav [data-tab]').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  placeLens(ui.enter); ui.enter = '';
+  if (ui.fresh) move(main.querySelector(`.row[data-id="${ui.fresh}"]`), { opacity: [0, 1], translate: ['0 -.8rem', '0 0'], background: ['var(--track)', 'var(--track)', 'transparent'] }, 900); ui.fresh = '';
   $('#new').setAttribute('aria-label', onDaily() ? 'Add everyday entry' : 'Add expense');
   const el = $('#safe');
   if (el) { const v = +el.dataset.v; if (ui.lastSafe !== null && ui.lastSafe !== v) tween(el, ui.lastSafe, v); ui.lastSafe = v; }
-  if (ui.sheet) drawSheet();
+  if (ui.sheet && sheet.open) drawSheet(); // not while it slides away
 }
 function tween(el, from, to) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -454,14 +468,21 @@ function tween(el, from, to) {
 }
 function drawSheet() { const y = sheet.scrollTop; sheet.innerHTML = SHEETS[ui.sheet](); sheet.scrollTop = y; }
 function openSheet(name, arg = null) {
+  const was = sheet.open && ui.sheet !== name ? sheet.offsetHeight : 0;
   ui.sheet = name; ui.arg = arg; sheet.dataset.name = name; drawSheet(); sheet.scrollTop = 0;
-  if (!sheet.open) sheet.showModal();
+  if (!sheet.open) { sheet.style.transform = ''; sheet.dataset.from = ui.from || ''; sheet.showModal(); }
+  else if (was) { // one page of the sheet pushes the next, and the sheet grows or shrinks to fit
+    move(sheet, { height: [`${was}px`, `${sheet.offsetHeight}px`] });
+    for (const el of sheet.querySelectorAll(':scope > :not(.grab,.sheet-top)')) move(el, { opacity: [0, 1], translate: [`${ui.back ? '-' : ''}2.5rem 0`, '0 0'] }, 400);
+  }
+  ui.back = false; ui.from = '';
   sheet.focus();
 }
 function closeSheet() { if (ui.sheet === 'welcome') return; sheet.close(); }
-sheet.addEventListener('close', () => { ui.sheet = null; ui.add = null; sheet.innerHTML = ''; sheet.style.transform = ''; if (ui.stale) render(); });
+sheet.addEventListener('close', () => { ui.sheet = null; ui.add = null; if (ui.stale) render(); setTimeout(() => { if (!sheet.open) { sheet.innerHTML = ''; sheet.style.transform = ''; } }, 330); }); // emptied once it has slid away
 sheet.addEventListener('cancel', e => { if (ui.sheet === 'welcome') e.preventDefault(); });
 
+sheet.addEventListener('scroll', () => sheet.classList.toggle('scrolled', sheet.scrollTop > 6), { passive: true });
 let toastTimer, undoFn;
 function toast(msg, undo) {
   undoFn = undo; toastEl.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button data-act="undo">Undo</button>' : ''}`;
@@ -480,7 +501,7 @@ function startAdd(o = {}) {
 function addTx(t, msg) {
   const x = { id: uid(), at: Date.now(), note: '', method: 'card', trip: activeTrip(t.date), autoBudget: t.budget === undefined, ...t };
   x.budget = t.budget ?? c.defaultInBudget(x.cat, x.date, state.settings);
-  state.tx.push(x); commit();
+  state.tx.push(x); ui.fresh = x.id; commit();
   toast(msg || `${eur(c.mine(x))} saved to ${catById(x.cat).name}`, () => { state.tx = state.tx.filter(y => y.id !== x.id); commit(); });
   return x;
 }
@@ -490,7 +511,7 @@ function startDaily(o = {}) {
 }
 function addDaily(t) {
   const x = { id: uid(), at: Date.now(), note: '', ...t }, d = state.daily;
-  d.tx.push(x); commit();
+  d.tx.push(x); ui.fresh = x.id; commit();
   toast(c.isIncome(x) ? `${day$(x.amount)} income added` : `${day$(x.amount)} saved to ${catById(x.cat).name}`, () => { state.daily.tx = state.daily.tx.filter(y => y.id !== x.id); commit(); });
 }
 function saveDaily() {
@@ -553,7 +574,7 @@ $('#file').addEventListener('change', async e => {
 
 /* ---------- actions ---------- */
 const ACT = {
-  open: id => openSheet(id), close: closeSheet, new: () => onDaily() ? startDaily() : startAdd(), edit: editTx,
+  open: (id, el) => { ui.back = el.ariaLabel === 'Back'; openSheet(id); }, close: closeSheet, new: () => { ui.from = 'new'; onDaily() ? startDaily() : startAdd(); }, edit: editTx,
   'edit-daily': id => { const t = state.daily.tx.find(x => x.id === id); if (t) startDaily({ id, str: (t.amount / 100).toFixed(2), cat: t.cat, note: t.note, date: t.date, income: c.isIncome(t) }); },
   'add-income': () => startDaily({ income: true }),
   'add-type': id => { const income = id === 'in'; if (income !== ui.add.income) Object.assign(ui.add, { income, cat: '' }); drawSheet(); },
@@ -583,16 +604,20 @@ const ACT = {
   'del-sub': id => { state.daily.subs = state.daily.subs.filter(b => b.id !== id); openSheet('subs'); commit(); },
   'bank-now': async (_, el) => { el.disabled = true; await syncBank(true); if (ui.sheet === 'bank') drawSheet(); },
   'bank-new': () => openSheet('bank', 'new'),
-  slice: id => { ui.slice = ui.slice === id ? '' : id; render(); },
+  slice: id => { // changed in place, so the slices fade instead of being redrawn
+    ui.slice = ui.slice === id ? '' : id; const tx = c.dailyStats(state, ui.month).tx.filter(t => !c.isIncome(t)), t = document.createElement('template'), box = $('.donut');
+    t.innerHTML = donut(c.byCategory(tx), c.sum(tx)); box.querySelector('div').innerHTML = t.content.querySelector('div').innerHTML;
+    box.querySelectorAll('[data-act=slice]').forEach(p => p.classList.toggle('off', !!ui.slice && p.dataset.id !== ui.slice)); move(box.querySelector('div'), { scale: [.94, 1] }, 350);
+  },
   'bank-off': id => {
     const old = links(), x = old.find(l => l.id === id), fares = state.daily.cardFares; saveLinks(old.filter(l => l !== x)); if (!links().length) state.daily.cardFares = false;
     sheet.close(); commit(); toast(`${x.name} disconnected. Past entries are kept.`, () => { saveLinks(old); state.daily.cardFares = fares; commit(); });
   },
   'commute-off': () => { state.daily.commute.on = false; sheet.close(); commit(); toast('Auto-log is off. Past entries are kept.'); },
   undo: () => { hideToast(); undoFn?.(); undoFn = null; },
-  month: n => { ui.month = c.shiftMonth(ui.month, +n); render(); },
-  'pick-month': m => { ui.month = m; render(); },
-  'see-cat': id => { ui.cat = id; ui.q = ''; ui.tab = 'activity'; render(); scrollTo(0, 0); },
+  month: n => { ui.month = c.shiftMonth(ui.month, +n); ui.enter = 'month'; render(); },
+  'pick-month': m => { ui.month = m; ui.enter = 'month'; render(); },
+  'see-cat': id => { ui.cat = id; ui.q = ''; ui.tab = 'activity'; ui.enter = 'tab'; render(); scrollTo(0, 0); },
   fav: id => { const f = state.favs.find(x => x.id === id); addTx({ date: today(), amount: f.amount, cat: f.cat, note: f.note, method: f.method }); },
   'start-today': () => { state.settings.start = today(); rebudget(); commit(); toast('Welcome to Germany. Your budget starts today.'); },
   pay: (id, el) => { const b = state.bills.find(x => x.id === id); if (!b.amount) return openSheet('bill', b); addTx({ date: today(), amount: b.amount, cat: b.cat, note: b.name, billId: b.id, billDue: el.dataset.due, trip: '' }, `${b.name} marked as paid`); },
@@ -655,7 +680,10 @@ const ACT = {
   },
 };
 // Settings may hold unsaved edits, so update the pressed state without redrawing the sheet.
-const pressOnly = el => [...el.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === el));
+const pressOnly = el => {
+  const all = [...el.parentElement.children], old = all.find(b => b.getAttribute('aria-pressed') === 'true'); all.forEach(b => b.setAttribute('aria-pressed', b === el));
+  if (old && old !== el && el.closest('.seg')) move(el, { translate: [`${old.offsetLeft - el.offsetLeft}px 0`, '0 0'] }, 450, { pseudoElement: '::before' });
+};
 const addPerson = n => { if (!state.people.includes(n) && n !== 'me') state.people.push(n); save(); };
 const rebudget = () => state.tx.forEach(t => { if (t.autoBudget) t.budget = c.defaultInBudget(t.cat, t.date, state.settings); });
 
@@ -746,7 +774,7 @@ const FORM = {
 function showTab(tab) {
   Object.assign(ui, { tab, q: '', cat: '', slice: '', month: c.monthOf(today()) });
   if (/^(today|daily)$/.test(tab)) { state.settings.tab = tab; save(); } // reopen where they left off
-  render(); scrollTo(0, 0);
+  ui.enter = 'tab'; render(); scrollTo(0, 0);
 }
 document.addEventListener('click', e => {
   const tab = e.target.closest('[data-tab]');
@@ -779,10 +807,10 @@ document.addEventListener('keydown', e => {
 
 /* swipe a sheet down to close it */
 let drag = null;
-sheet.addEventListener('touchstart', e => { drag = e.target.closest('.grab,.sheet-top') && ui.sheet !== 'welcome' ? { y: e.touches[0].clientY, d: 0 } : null; }, { passive: true });
+sheet.addEventListener('touchstart', e => { drag = e.target.closest('.grab,.sheet-top') && ui.sheet !== 'welcome' ? { y: e.touches[0].clientY, d: 0 } : null; sheet.classList.toggle('drag', !!drag); }, { passive: true });
 sheet.addEventListener('touchmove', e => { if (drag) { drag.d = Math.max(0, e.touches[0].clientY - drag.y); sheet.style.transform = `translateY(${drag.d}px)`; } }, { passive: true });
-sheet.addEventListener('touchend', () => { if (drag) { drag.d > 110 ? closeSheet() : sheet.style.transform = ''; drag = null; } });
-sheet.addEventListener('touchcancel', () => { sheet.style.transform = ''; drag = null; });
+sheet.addEventListener('touchend', () => { sheet.classList.remove('drag'); if (drag) { drag.d > 110 ? closeSheet() : sheet.style.transform = ''; drag = null; } });
+sheet.addEventListener('touchcancel', () => { sheet.classList.remove('drag'); sheet.style.transform = ''; drag = null; });
 
 /* ---------- exchange rates, updates, day changes ---------- */
 const rateNote = () => {
@@ -868,6 +896,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
 
 const iphone = /iPhone|iPad/.test(navigator.userAgent);
 $('#new').innerHTML = ic('plus');
+document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show pressed states on pages that listen for touches
+new ResizeObserver(() => placeLens()).observe($('nav'));
 document.querySelectorAll('nav [data-icon]').forEach(b => b.insertAdjacentHTML('afterbegin', ic(b.dataset.icon)));
 syncCommute();
 setTheme();
